@@ -16,8 +16,7 @@ import { AboutView } from './views/AboutView';
 import { LandingView } from './views/LandingView';
 import { DashboardView } from './views/DashboardView';
 import { ScheduleView } from './views/ScheduleView';
-import { ImportView } from './views/ImportView';
-import { AiGenerateView } from './views/AiGenerateView';
+import { AddCourseView } from './views/AddCourseView';
 import { CourseView } from './views/CourseView';
 import { LessonView } from './views/LessonView';
 import { FormatView } from './views/FormatView';
@@ -486,9 +485,12 @@ export default function App() {
 
         {route.name === 'about' && <AboutView />}
 
-        {route.name === 'import' && <ImportView onImport={handleImport} />}
-
-        {route.name === 'ai' && <AiGenerateView onImport={handleImport} />}
+        {(route.name === 'import' || route.name === 'ai') && (
+          <AddCourseView
+            initialMode={route.name === 'ai' ? 'ai' : 'manual'}
+            onImport={handleImport}
+          />
+        )}
 
         {route.name === 'format' && <FormatView />}
 
