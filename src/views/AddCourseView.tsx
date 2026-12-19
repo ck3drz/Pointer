@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import type { CourseBlueprint } from '../types';
 import { createDemoCourse } from '../data/demo';
 import { courseToJson } from '../lib/export';
+import { buildSkeletonPrompt, type SkeletonPromptInput } from '../lib/prompt';
+import { CourseDescriptionForm } from '../components/CourseDescriptionForm';
+import { CopyButton } from '../components/CopyButton';
 import { ImportPanel } from '../components/ImportPanel';
 import { PromptCard } from '../components/PromptCard';
 import { AiGenerateView } from './AiGenerateView';
@@ -23,6 +26,13 @@ export function AddCourseView({
   onImport: (course: CourseBlueprint) => void;
 }) {
   const [mode, setMode] = useState<AddCourseMode>(initialMode);
+  const [courseDescription, setCourseDescription] = useState<SkeletonPromptInput>({
+    topic: '',
+    audience: 'Новичок без опыта',
+    goal: '',
+    duration: '4 недели',
+    hoursPerWeek: '2–3 часа',
+  });
   const demoJson = useMemo(() => courseToJson(createDemoCourse()), []);
 
   return (
@@ -71,13 +81,33 @@ export function AddCourseView({
 
       {mode === 'manual' ? (
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <ImportPanel demoJson={demoJson} onImport={onImport} />
           <div className="space-y-5">
-            <PromptCard />
+            <CourseDescriptionForm
+              value={courseDescription}
+              onChange={setCourseDescription}
+              action={
+                <CopyButton
+                  text={buildSkeletonPrompt(courseDescription)}
+                  label="Скопировать промпт"
+                  disabled={!courseDescription.topic.trim()}
+                  variant="primary"
+                  className="w-full justify-center"
+                />
+              }
+            />
+            <ImportPanel demoJson={demoJson} onImport={onImport} />
+          </div>
+          <div className="space-y-5">
+            <PromptCard input={courseDescription} showCopy={false} />
           </div>
         </div>
       ) : (
-        <AiGenerateView onImport={onImport} embedded />
+        <AiGenerateView
+          onImport={onImport}
+          embedded
+          courseDescription={courseDescription}
+          onCourseDescriptionChange={setCourseDescription}
+        />
       )}
     </div>
   );

@@ -24,6 +24,13 @@ export interface ChatOptions {
 export interface ChatResult {
   content: string;
   model?: string;
+  usage?: ChatTokenUsage;
+}
+
+export interface ChatTokenUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
 }
 
 export type ChatFn = (options: ChatOptions) => Promise<ChatResult>;
@@ -142,6 +149,7 @@ function contentFromMessage(message: Record<string, unknown> | null): string {
 interface ParsedCompletion {
   content: string;
   model?: string;
+  usage?: ChatTokenUsage;
   finishReason?: string;
   hasReasoning: boolean;
   error?: { message: string; code?: string; provider?: string };
@@ -151,6 +159,29 @@ function parseCompletion(value: unknown): ParsedCompletion {
   if (!isRecord(value)) return { content: '', hasReasoning: false };
 
   const model = typeof value.model === 'string' ? value.model : undefined;
+  const rawUsage = isRecord(value.usage) ? value.usage : null;
+  const promptTokens =
+    rawUsage && typeof rawUsage.prompt_tokens === 'number' && rawUsage.prompt_tokens >= 0
+      ? rawUsage.prompt_tokens
+      : rawUsage && typeof rawUsage.input_tokens === 'number' && rawUsage.input_tokens >= 0
+        ? rawUsage.input_tokens
+        : undefined;
+  const completionTokens =
+    rawUsage && typeof rawUsage.completion_tokens === 'number' && rawUsage.completion_tokens >= 0
+      ? rawUsage.completion_tokens
+      : rawUsage && typeof rawUsage.output_tokens === 'number' && rawUsage.output_tokens >= 0
+        ? rawUsage.output_tokens
+        : undefined;
+  const totalTokens =
+    rawUsage && typeof rawUsage.total_tokens === 'number' && rawUsage.total_tokens >= 0
+      ? rawUsage.total_tokens
+      : promptTokens !== undefined && completionTokens !== undefined
+        ? promptTokens + completionTokens
+        : undefined;
+  const usage =
+    promptTokens !== undefined || completionTokens !== undefined || totalTokens !== undefined
+      ? { promptTokens, completionTokens, totalTokens }
+      : undefined;
 
   const rootError = value.error;
   if (isRecord(rootError) && typeof rootError.message === 'string') {
@@ -209,7 +240,7 @@ function parseCompletion(value: unknown): ParsedCompletion {
     message && typeof message.reasoning === 'string' && message.reasoning.trim(),
   );
 
-  return { content, model, finishReason, hasReasoning };
+  return { content, model, usage, finishReason, hasReasoning };
 }
 
 function emptyResponseMessage(completion: ParsedCompletion): string {
@@ -507,7 +538,7 @@ export async function chatCompletion(
       });
     }
 
-    return { content: completion.content, model: completion.model };
+    return { content: completion.content, model: completion.model, usage: completion.usage };
   } finally {
     guard.cleanup();
   }

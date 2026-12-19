@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CourseBlueprint } from '../types';
 import { analyzeCourse } from '../lib/courseQuality';
+import { buildCourseRepairPrompt } from '../lib/prompt';
 import { MAX_IMPORT_TEXT, parseBlueprintText, type ParseResult } from '../lib/validate';
 import { formatMinutes } from '../lib/plan';
 import { plural } from '../lib/text';
+import { CopyButton } from './CopyButton';
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -283,6 +285,11 @@ export function ImportPanel({ demoJson, onImport }: ImportPanelProps) {
               <p className="mt-2 text-[11px] leading-relaxed text-muted">
                 Это советы, а не ошибки схемы: импорт доступен.
               </p>
+              <CopyButton
+                text={buildCourseRepairPrompt(result.course, quality)}
+                label="Скопировать промпт исправлений"
+                className="mt-3"
+              />
             </div>
           )}
 

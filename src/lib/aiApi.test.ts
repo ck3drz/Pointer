@@ -47,6 +47,28 @@ describe('chatCompletion', () => {
     });
   });
 
+  it('возвращает статистику токенов, если её прислал провайдер', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        model: 'test/model',
+        usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 },
+        choices: [{ message: { content: 'готовый ответ' } }],
+      }),
+    );
+
+    const result = await chatCompletion(
+      OPENROUTER,
+      requestOptions(),
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(result.usage).toEqual({
+      promptTokens: 120,
+      completionTokens: 30,
+      totalTokens: 150,
+    });
+  });
+
   it('использует адрес и лимит токенов OpenAI', async () => {
     const fetchImpl = vi.fn(async () => answer());
 

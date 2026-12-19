@@ -1,8 +1,13 @@
 import type { CourseBlueprint, Lesson } from '../types';
-import { AiApiError, type ChatFn, type ChatMessage } from './aiApi';
+import { AiApiError, type ChatFn, type ChatMessage, type ChatTokenUsage } from './aiApi';
 import type { LessonPatch } from './lessonMaterial';
 import { buildLessonPrompt, parseLessonMaterial } from './lessonMaterial';
-import { buildSkeletonPrompt, type SkeletonPromptInput } from './prompt';
+import {
+  buildCourseRepairPrompt,
+  buildSkeletonPrompt,
+  type PromptFeedback,
+  type SkeletonPromptInput,
+} from './prompt';
 import { parseBlueprintText, type ValidationIssue } from './validate';
 
 export interface AiGenerationOptions {
@@ -16,12 +21,14 @@ export interface SkeletonGenerationResult {
   blueprint: CourseBlueprint;
   warnings: string[];
   attempts: number;
+  usage?: ChatTokenUsage;
 }
 
 export interface LessonGenerationResult {
   patch: LessonPatch;
   warnings: string[];
   attempts: number;
+  usage?: ChatTokenUsage;
 }
 
 export interface BlueprintLesson {
@@ -167,11 +174,19 @@ async function requestWithRepair<T>(
   parse: (raw: string) => Parsed<T>,
   label: string,
   maxTokens: number,
-): Promise<{ value: T; warnings: string[]; attempts: number }> {
+): Promise<{ value: T; warnings: string[]; attempts: number; usage?: ChatTokenUsage }> {
   const maxAttempts = options.maxAttempts ?? 3;
   let current = [...messages];
   let lastIssues: ValidationIssue[] = [];
   let lastRaw = '';
+  let responseCount = 0;
+  let usageCount = 0;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let totalTokens = 0;
+  let promptTokensComplete = true;
+  let completionTokensComplete = true;
+  let totalTokensComplete = true;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const response = await chatWithRetry(
@@ -187,8 +202,37 @@ async function requestWithRepair<T>(
     );
 
     lastRaw = response.content;
+    responseCount += 1;
+    if (response.usage) {
+      usageCount += 1;
+      if (response.usage.promptTokens === undefined) promptTokensComplete = false;
+      else promptTokens += response.usage.promptTokens;
+      if (response.usage.completionTokens === undefined) completionTokensComplete = false;
+      else completionTokens += response.usage.completionTokens;
+      if (response.usage.totalTokens === undefined) totalTokensComplete = false;
+      else totalTokens += response.usage.totalTokens;
+    }
     const parsed = parse(response.content);
-    if (parsed.ok) return { value: parsed.value, warnings: parsed.warnings, attempts: attempt };
+    if (parsed.ok) {
+      const usage =
+        responseCount > 0 && responseCount === usageCount
+          ? {
+              ...(promptTokensComplete ? { promptTokens } : {}),
+              ...(completionTokensComplete ? { completionTokens } : {}),
+              ...(totalTokensComplete
+                ? { totalTokens }
+                : promptTokensComplete && completionTokensComplete
+                  ? { totalTokens: promptTokens + completionTokens }
+                  : {}),
+            }
+          : undefined;
+      return {
+        value: parsed.value,
+        warnings: parsed.warnings,
+        attempts: attempt,
+        ...(usage && Object.keys(usage).length > 0 ? { usage } : {}),
+      };
+    }
 
     lastIssues = parsed.issues;
     current = [
@@ -246,6 +290,35 @@ export function generateSkeleton(
     blueprint: result.value,
     warnings: result.warnings,
     attempts: result.attempts,
+    usage: result.usage,
+  }));
+}
+
+export function repairCourse(
+  chat: ChatFn,
+  blueprint: CourseBlueprint,
+  feedback: readonly PromptFeedback[],
+  options: AiGenerationOptions,
+): Promise<SkeletonGenerationResult> {
+  return requestWithRepair(
+    chat,
+    options,
+    [
+      {
+        role: 'system',
+        content:
+          'Ты редактор учебного курса. Верни только полный валидный JSON по схеме course-blueprint/v1.',
+      },
+      { role: 'user', content: buildCourseRepairPrompt(blueprint, feedback) },
+    ],
+    parseSkeleton,
+    'Исправление замечаний',
+    4096,
+  ).then((result) => ({
+    blueprint: result.value,
+    warnings: result.warnings,
+    attempts: result.attempts,
+    usage: result.usage,
   }));
 }
 
@@ -313,6 +386,7 @@ export function generateLesson(
     patch: result.value,
     warnings: result.warnings,
     attempts: result.attempts,
+    usage: result.usage,
   }));
 }
 

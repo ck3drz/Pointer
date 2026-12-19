@@ -6,10 +6,12 @@ import {
   flattenBlueprintLessons,
   generateLesson,
   generateSkeleton,
+  repairCourse,
   retryReason,
   type BlueprintLesson,
 } from '../lib/aiGeneration';
 import { analyzeCourse } from '../lib/courseQuality';
+import { buildCourseRepairPrompt, type SkeletonPromptInput } from '../lib/prompt';
 import {
   forgetAiKey,
   loadAiSettings,
@@ -30,6 +32,7 @@ import {
   checkConnection,
   type ChatFn,
   type ConnectionCheckResult,
+  type ChatTokenUsage,
 } from '../lib/aiApi';
 import { formatMinutes } from '../lib/plan';
 import { TYPE_LABEL } from '../lib/lessonTypes';
@@ -44,17 +47,26 @@ import {
   SparkIcon,
   WarningIcon,
 } from '../components/Icons';
+import { CourseDescriptionForm } from '../components/CourseDescriptionForm';
+import { CopyButton } from '../components/CopyButton';
 
 interface AiGenerateViewProps {
   onImport: (
     course: CourseBlueprint,
     options?: { openFirstLesson?: boolean; showResult?: boolean },
   ) => void;
+  courseDescription: SkeletonPromptInput;
+  onCourseDescriptionChange: (value: SkeletonPromptInput) => void;
   /** Встроена в общий экран «Добавить курс»: собственная шапка не нужна. */
   embedded?: boolean;
 }
 
-type BusyState = 'skeleton' | 'lessons' | 'lesson' | null;
+type BusyState = 'skeleton' | 'repair' | 'lessons' | 'lesson' | null;
+
+interface GenerationMetrics {
+  elapsedMs: number;
+  usage?: ChatTokenUsage;
+}
 
 interface Progress {
   done: number;
@@ -85,13 +97,33 @@ function minutesCount(blueprint: CourseBlueprint): number {
   );
 }
 
-export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewProps) {
+function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} с`;
+  return `${Math.floor(seconds / 60)} мин ${seconds % 60} с`;
+}
+
+function sumUsage(
+  current: ChatTokenUsage | undefined,
+  next: ChatTokenUsage | undefined,
+): ChatTokenUsage | undefined {
+  if (!current || !next) return undefined;
+  const sumField = (left?: number, right?: number) =>
+    left === undefined || right === undefined ? undefined : left + right;
+  return {
+    promptTokens: sumField(current.promptTokens, next.promptTokens),
+    completionTokens: sumField(current.completionTokens, next.completionTokens),
+    totalTokens: sumField(current.totalTokens, next.totalTokens),
+  };
+}
+
+export function AiGenerateView({
+  onImport,
+  embedded = false,
+  courseDescription,
+  onCourseDescriptionChange,
+}: AiGenerateViewProps) {
   const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
-  const [topic, setTopic] = useState('');
-  const [audience, setAudience] = useState('Новичок без опыта');
-  const [goal, setGoal] = useState('');
-  const [hoursPerWeek, setHoursPerWeek] = useState('2–3 часа');
-  const duration = '4 недели';
 
   const [blueprint, setBlueprint] = useState<CourseBlueprint | null>(null);
   const [skeletonReady, setSkeletonReady] = useState(false);
@@ -107,6 +139,8 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
   const [providerHint, setProviderHint] = useState('');
   const abortRef = useRef<AbortController | null>(null);
   const topicRef = useRef<HTMLTextAreaElement>(null);
+  const generationStartedAtRef = useRef<number | null>(null);
+  const [generationMetrics, setGenerationMetrics] = useState<GenerationMetrics | null>(null);
 
   const isBusy = busy !== null;
   const provider = getAiProvider(settings.provider);
@@ -116,6 +150,18 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
 
   function abortGeneration() {
     abortRef.current?.abort();
+  }
+
+  function startGenerationMetrics() {
+    generationStartedAtRef.current = Date.now();
+    setGenerationMetrics({ elapsedMs: 0 });
+  }
+
+  function finishGenerationMetrics(usage?: ChatTokenUsage) {
+    const startedAt = generationStartedAtRef.current;
+    if (startedAt === null) return;
+    setGenerationMetrics({ elapsedMs: Date.now() - startedAt, usage });
+    generationStartedAtRef.current = null;
   }
 
   function handleRememberChange(checked: boolean) {
@@ -195,10 +241,10 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     setMessage(seconds > 0 ? `${reason} Повторяю через ${seconds} с…` : `${reason} Повторяю…`);
   }
 
-  async function handleSkeleton() {
+  async function handleSkeleton(repair = false) {
     if (isBusy) return;
     setSkeletonError('');
-    if (!topic.trim()) {
+    if (!courseDescription.topic.trim()) {
       const text = 'Укажите тему курса.';
       setMessage(text);
       setSkeletonError(text);
@@ -226,30 +272,43 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     }
 
     saveAiSettings(settings);
-    setBlueprint(null);
+    if (!repair) setBlueprint(null);
     setSkeletonReady(false);
     setWarnings([]);
     setIssues([]);
-    setFailures([]);
+    if (!repair) setFailures([]);
     setProgress(EMPTY_PROGRESS);
     setMessage('');
-    setBusy('skeleton');
+    setBusy(repair ? 'repair' : 'skeleton');
+    startGenerationMetrics();
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let usage: ChatTokenUsage | undefined;
 
     try {
-      const result = await generateSkeleton(
-        chat,
-        { topic, audience, goal, duration, hoursPerWeek },
-        { model: activeModel, signal: controller.signal, onRetry: retryNotice },
-      );
+      const result =
+        repair && blueprint
+          ? await repairCourse(
+              chat,
+              blueprint,
+              quality.map(({ path, message: note }) => ({ path, message: note })),
+              { model: activeModel, signal: controller.signal, onRetry: retryNotice },
+            )
+          : await generateSkeleton(
+              chat,
+              courseDescription,
+              { model: activeModel, signal: controller.signal, onRetry: retryNotice },
+            );
+      usage = result.usage;
       setBlueprint(result.blueprint);
       setSkeletonReady(true);
       setWarnings(result.warnings);
       setProgress({ done: 0, total: lessonCount(result.blueprint), current: '' });
       setMessage(
-        `Структура готова: ${result.blueprint.modules.length} ${plural(result.blueprint.modules.length, ['модуль', 'модуля', 'модулей'])} · ${lessonCount(result.blueprint)} ${plural(lessonCount(result.blueprint), ['урок', 'урока', 'уроков'])}.`,
+        repair
+          ? `Замечания учтены: ${result.blueprint.modules.length} ${plural(result.blueprint.modules.length, ['модуль', 'модуля', 'модулей'])} · ${lessonCount(result.blueprint)} ${plural(lessonCount(result.blueprint), ['урок', 'урока', 'уроков'])}.`
+          : `Структура готова: ${result.blueprint.modules.length} ${plural(result.blueprint.modules.length, ['модуль', 'модуля', 'модулей'])} · ${lessonCount(result.blueprint)} ${plural(lessonCount(result.blueprint), ['урок', 'урока', 'уроков'])}.`,
       );
     } catch (error) {
       if (controller.signal.aborted) {
@@ -261,6 +320,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
         setSkeletonError(info.message);
       }
     } finally {
+      finishGenerationMetrics(usage);
       setBusy(null);
       abortRef.current = null;
     }
@@ -282,6 +342,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     setMessage('');
     setProgress({ done: 0, total: pending.length, current: '' });
     setBusy('lessons');
+    startGenerationMetrics();
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -290,6 +351,8 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     let completed = 0;
     let failed = 0;
     let fatalError: string | null = null;
+    let usage: ChatTokenUsage | undefined;
+    let usageComplete = true;
 
     try {
       for (let index = 0; index < pending.length; index += 1) {
@@ -305,6 +368,8 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
             item.lessonIndex,
             { model: activeModel, signal: controller.signal, onRetry: retryNotice },
           );
+          if (result.usage) usage = usage ? sumUsage(usage, result.usage) : result.usage;
+          else usageComplete = false;
           current = applyLessonPatchToBlueprint(
             current,
             item.moduleIndex,
@@ -315,6 +380,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
           completed += 1;
         } catch (error) {
           if (controller.signal.aborted) break;
+          usageComplete = false;
           failed += 1;
           const info = describeAiError(error);
           setFailures((prev) => [
@@ -355,6 +421,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
         setMessage('Все материалы готовы. Проверьте курс и импортируйте его.');
       }
     } finally {
+      finishGenerationMetrics(usageComplete ? usage : undefined);
       setBusy(null);
       abortRef.current = null;
     }
@@ -369,9 +436,11 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     setFailures((prev) => prev.filter((failure) => failure.title !== failureTitle));
     setProgress({ done: 0, total: 1, current: item.lesson.title });
     setBusy('lesson');
+    startGenerationMetrics();
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let usage: ChatTokenUsage | undefined;
 
     try {
       const result = await generateLesson(
@@ -381,6 +450,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
         item.lessonIndex,
         { model: activeModel, signal: controller.signal, onRetry: retryNotice },
       );
+      usage = result.usage;
       const next = applyLessonPatchToBlueprint(
         blueprint,
         item.moduleIndex,
@@ -402,6 +472,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
         setIssues(info.issues);
       }
     } finally {
+      finishGenerationMetrics(usage);
       setBusy(null);
       abortRef.current = null;
     }
@@ -417,6 +488,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
     setFailures([]);
     setMessage('');
     setProgress(EMPTY_PROGRESS);
+    setGenerationMetrics(null);
   }
 
   function importDraft() {
@@ -437,7 +509,7 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+    <div className={embedded ? '' : 'mx-auto max-w-6xl px-5 py-10 sm:px-8'}>
       {!embedded && (
 <>
       <a
@@ -482,9 +554,9 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
 </>
       )}
 
-      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <div className="space-y-5">
-          <section className="rounded-xl border border-line bg-surface p-5 sm:p-6">
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="contents">
+          <section className="order-2 rounded-xl border border-line bg-surface p-5 sm:p-6 lg:order-none lg:col-start-2 lg:row-start-1">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-xl">Подключение</h2>
@@ -669,99 +741,55 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
             </p>
           </section>
 
-          <section className="rounded-xl border border-line bg-surface p-5 sm:p-6">
-            <h2 className="font-display text-xl">Что за курс</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Чем конкретнее тема, тем лучше каркас. Остальные поля можно оставить по умолчанию.
-            </p>
-
-            <label className="mt-4 block">
-              <span className="text-[11px] text-muted">Тема</span>
-              <textarea
-                ref={topicRef}
-                value={topic}
-                onChange={(event) => setTopic(event.target.value)}
-                rows={3}
-                disabled={isBusy}
-                placeholder="Например: Python для анализа данных с нуля"
-                className="mt-1.5 w-full resize-y rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/60 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              />
-            </label>
-
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="text-[11px] text-muted">Аудитория</span>
-                <input
-                  type="text"
-                  value={audience}
-                  onChange={(event) => setAudience(event.target.value)}
-                  disabled={isBusy}
-                  className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[11px] text-muted">Результат обучения</span>
-                <input
-                  type="text"
-                  value={goal}
-                  onChange={(event) => setGoal(event.target.value)}
-                  disabled={isBusy}
-                  placeholder="Например: писать скрипты для отчётов"
-                  className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-              </label>
-            </div>
-
-            <label className="mt-3 block">
-              <span className="text-[11px] text-muted">Сколько времени в неделю</span>
-              <input
-                type="text"
-                value={hoursPerWeek}
-                onChange={(event) => setHoursPerWeek(event.target.value)}
-                disabled={isBusy}
-                className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => void handleSkeleton()}
-              disabled={isBusy || !topic.trim()}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
-            >
-              {busy === 'skeleton' ? (
-                'Собираю каркас…'
-              ) : (
-                <>
-                  <SparkIcon className="h-4 w-4" />
-                  Сгенерировать каркас
-                </>
-              )}
-            </button>
-
-            {skeletonError && (
-              <p
-                role="alert"
-                className="mt-3 rounded-xl border border-danger/25 bg-danger/5 px-3 py-2 text-xs leading-relaxed text-danger"
-              >
-                {skeletonError}
-              </p>
-            )}
-
-            {isBusy && (
+          <CourseDescriptionForm
+            value={courseDescription}
+            onChange={onCourseDescriptionChange}
+            topicRef={topicRef}
+            disabled={isBusy}
+            className="order-1 lg:order-none lg:col-start-1 lg:row-start-1"
+            action={
               <button
                 type="button"
-                onClick={abortGeneration}
-                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-line px-4 py-2 text-xs font-medium text-muted transition hover:border-danger/40 hover:text-danger"
+                onClick={() => void handleSkeleton()}
+                disabled={isBusy || !courseDescription.topic.trim()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
               >
-                <CloseIcon className="h-3.5 w-3.5" />
-                Остановить генерацию
+                {busy === 'repair' ? (
+                  'Исправляю замечания…'
+                ) : busy === 'skeleton' ? (
+                  'Собираю каркас…'
+                ) : (
+                  <>
+                    <SparkIcon className="h-4 w-4" />
+                    Сгенерировать каркас
+                  </>
+                )}
               </button>
-            )}
-          </section>
+            }
+          />
+
+          {skeletonError && (
+            <p
+              role="alert"
+              className="order-3 rounded-xl border border-danger/25 bg-danger/5 px-3 py-2 text-xs leading-relaxed text-danger lg:col-start-1 lg:row-start-2"
+            >
+              {skeletonError}
+            </p>
+          )}
+
+          {isBusy && (
+            <button
+              type="button"
+              onClick={abortGeneration}
+              className="order-4 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-line px-4 py-2 text-xs font-medium text-muted transition hover:border-danger/40 hover:text-danger lg:col-start-1 lg:row-start-3"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+              Остановить генерацию
+            </button>
+          )}
         </div>
 
-        <div className="space-y-5">
+        <div className="order-5 space-y-5 lg:order-none lg:col-start-2 lg:row-start-2">
           {!blueprint && (
             <section
               className="rounded-xl border border-line bg-surface p-5 sm:p-6"
@@ -853,6 +881,33 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
             </div>
           )}
 
+          {generationMetrics && (
+            <section
+              aria-label="Ресурсы генерации"
+              className="rounded-xl border border-line bg-surface p-4"
+            >
+              <p className="text-xs font-medium text-ink">Ресурсы генерации</p>
+              <p className="mt-1.5 text-xs text-muted">
+                Время выполнения: {formatElapsed(generationMetrics.elapsedMs)}
+              </p>
+              {generationMetrics.usage ? (
+                <p className="mt-1 text-xs text-muted">
+                  Токены по данным провайдера:{' '}
+                  {generationMetrics.usage.totalTokens !== undefined
+                    ? generationMetrics.usage.totalTokens.toLocaleString('ru-RU')
+                    : '—'}
+                  {generationMetrics.usage.promptTokens !== undefined &&
+                    generationMetrics.usage.completionTokens !== undefined &&
+                    ` (вход ${generationMetrics.usage.promptTokens.toLocaleString('ru-RU')} · выход ${generationMetrics.usage.completionTokens.toLocaleString('ru-RU')})`}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  Провайдер не передал статистику токенов для этого запроса.
+                </p>
+              )}
+            </section>
+          )}
+
           {issues.length > 0 && (
             <div className="rounded-xl border border-danger/25 bg-danger/5 p-4">
               <p className="flex items-center gap-2 text-sm font-medium text-danger">
@@ -942,6 +997,21 @@ export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewPro
                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
                     Импорт не блокируется: это советы. Урок можно перегенерировать отдельно.
                   </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <CopyButton
+                      text={buildCourseRepairPrompt(blueprint, quality)}
+                      label="Скопировать промпт исправлений"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSkeleton(true)}
+                      disabled={isBusy}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <SparkIcon className="h-3.5 w-3.5" />
+                      {busy === 'repair' ? 'Исправляю…' : 'Исправить замечания'}
+                    </button>
+                  </div>
                 </div>
               )}
 
