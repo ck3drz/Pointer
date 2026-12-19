@@ -37,6 +37,7 @@ describe('useCloudSync', () => {
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.useFakeTimers();
+    window.localStorage.clear();
     mockedSync.mockReset();
     container = document.createElement('div');
     document.body.append(container);
@@ -96,7 +97,9 @@ describe('useCloudSync', () => {
     });
     expect(latest.status).toBe('synced');
     expect(latest.lastSyncedAt).toBe(123);
+    expect(latest.pendingChanges).toBe(false);
     expect(latest.error).toBeNull();
+    expect(window.localStorage.getItem('pointer/sync/last/user-b')).toBe('123');
   });
 
   it('не теряет выбор конфликтов, сделанный во время синхронизации', async () => {
@@ -127,6 +130,7 @@ describe('useCloudSync', () => {
       await flush();
     });
     expect(latest.status).toBe('conflict');
+    expect(latest.pendingChanges).toBe(true);
     expect(latest.choices[conflict.key]).toBe('local');
 
     await act(async () => {
@@ -155,6 +159,7 @@ describe('useCloudSync', () => {
       },
     });
     expect(latest.status).toBe('synced');
+    expect(latest.pendingChanges).toBe(false);
     expect(latest.conflicts).toEqual([]);
   });
 
@@ -171,5 +176,33 @@ describe('useCloudSync', () => {
 
     expect(latest.status).toBe('error');
     expect(latest.error).toBe('нет сети');
+    expect(latest.pendingChanges).toBe(true);
+  });
+
+  it('отмечает неотправленные изменения до синхронизации и снимает отметку после успеха', async () => {
+    let resolve: (value: Awaited<ReturnType<typeof syncAccountState>>) => void = () => {};
+    const pending = new Promise<Awaited<ReturnType<typeof syncAccountState>>>((done) => {
+      resolve = done;
+    });
+    mockedSync.mockImplementation(() => pending);
+
+    await act(async () => {
+      root.render(createElement(Probe, { userId: 'user-a', ready: true }));
+    });
+    expect(latest.pendingChanges).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+      await flush();
+    });
+    expect(latest.status).toBe('syncing');
+    expect(latest.pendingChanges).toBe(true);
+
+    await act(async () => {
+      resolve({ state: emptyState(), conflicts: [], syncedAt: 500 });
+      await flush();
+    });
+    expect(latest.status).toBe('synced');
+    expect(latest.pendingChanges).toBe(false);
   });
 });

@@ -36,6 +36,10 @@ export function Header({
   authEnabled = false,
   syncStatus = 'idle',
   syncError = null,
+  syncLastSyncedAt = null,
+  syncPending = false,
+  onRetrySync,
+  onDownloadBackup,
   offline = false,
   syncTraining = false,
   onInspectSync,
@@ -45,6 +49,10 @@ export function Header({
   authEnabled?: boolean;
   syncStatus?: CloudSyncStatus;
   syncError?: string | null;
+  syncLastSyncedAt?: number | null;
+  syncPending?: boolean;
+  onRetrySync?: () => void;
+  onDownloadBackup?: () => void;
   offline?: boolean;
   syncTraining?: boolean;
   onInspectSync?: () => void;
@@ -69,7 +77,7 @@ export function Header({
 
 
         <nav
-          className="order-3 hidden w-full items-center gap-4 md:order-2 md:flex md:w-auto lg:gap-6"
+          className="order-3 hidden w-full items-center gap-4 md:order-2 md:flex md:w-auto lg:gap-4 xl:gap-6"
           aria-label="Основная навигация"
         >
           <a
@@ -133,9 +141,13 @@ export function Header({
             authEnabled={authEnabled}
             status={syncStatus}
             error={syncError}
+            lastSyncedAt={syncLastSyncedAt}
+            pendingChanges={syncPending}
             offline={offline}
             training={syncTraining}
             onInspect={onInspectSync}
+            onRetry={onRetrySync}
+            onDownloadBackup={onDownloadBackup}
           />
         </div>
       </div>

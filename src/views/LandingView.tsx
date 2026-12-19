@@ -1,5 +1,6 @@
 import { ProgressRing } from '../components/Progress';
-import { ArrowRightIcon, CheckIcon, ClockIcon, SparkIcon } from '../components/Icons';
+import { AddCourseMenu } from '../components/AddCourseMenu';
+import { CheckIcon, ClockIcon, SparkIcon } from '../components/Icons';
 
 const STEPS = [
   {
@@ -107,13 +108,7 @@ export function LandingView({
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <a
-                href="#/import"
-                className="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2"
-              >
-                Импортировать курс
-                <ArrowRightIcon className="h-4 w-4" />
-              </a>
+              <AddCourseMenu onOpenDemo={onOpenDemo} />
               <button
                 type="button"
                 onClick={onOpenDemo}

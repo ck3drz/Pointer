@@ -20,6 +20,10 @@ interface CourseSidebarProps {
   authEnabled?: boolean;
   syncStatus?: CloudSyncStatus;
   syncError?: string | null;
+  syncLastSyncedAt?: number | null;
+  syncPending?: boolean;
+  onRetrySync?: () => void;
+  onDownloadBackup?: () => void;
   offline?: boolean;
   syncTraining?: boolean;
   onInspectSync?: () => void;
@@ -182,6 +186,10 @@ export function CourseSidebar({
   authEnabled = false,
   syncStatus = 'idle',
   syncError = null,
+  syncLastSyncedAt = null,
+  syncPending = false,
+  onRetrySync,
+  onDownloadBackup,
   offline = false,
   syncTraining = false,
   onInspectSync,
@@ -292,9 +300,14 @@ export function CourseSidebar({
             authEnabled={authEnabled}
             status={syncStatus}
             error={syncError}
+            lastSyncedAt={syncLastSyncedAt}
+            pendingChanges={syncPending}
             offline={offline}
             training={syncTraining}
             onInspect={onInspectSync}
+            onRetry={onRetrySync}
+            onDownloadBackup={onDownloadBackup}
+            panelClassName="left-0 right-auto w-60 max-w-[calc(100vw-2rem)]"
           />
         </div>
       </div>

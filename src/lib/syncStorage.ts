@@ -4,6 +4,7 @@ import { loadState, saveState, STORAGE_KEY, type StorageLike } from './store';
 const FIRST_ACCOUNT_KEY = 'pointer/sync/first-account';
 const ACCOUNT_STATE_PREFIX = 'pointer/state/v1/account/';
 const BASE_STATE_PREFIX = 'pointer/sync/base/';
+const LAST_SYNCED_PREFIX = 'pointer/sync/last/';
 
 function browserStorage(): StorageLike | undefined {
   return typeof window === 'undefined' ? undefined : window.localStorage;
@@ -102,4 +103,33 @@ export function saveSyncBase(
 ): void {
   if (!storage) throw new Error('Локальное хранилище недоступно для сохранения синхронизации.');
   storage.setItem(baseStateKey(userId), JSON.stringify(state));
+}
+
+function lastSyncedKey(userId: string): string {
+  return `${LAST_SYNCED_PREFIX}${encodeURIComponent(userId)}`;
+}
+
+export function loadLastSyncedAt(
+  userId: string,
+  storage = browserStorage(),
+): number | null {
+  if (!storage) return null;
+  const raw = storage.getItem(lastSyncedKey(userId));
+  if (raw === null) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function saveLastSyncedAt(
+  userId: string,
+  timestamp: number,
+  storage = browserStorage(),
+): void {
+  if (!storage || !Number.isFinite(timestamp)) return;
+  try {
+    storage.setItem(lastSyncedKey(userId), String(timestamp));
+  } catch {
+    // Время последней синхронизации — подсказка, а не данные пользователя:
+    // при переполненном localStorage синхронизация не должна падать.
+  }
 }
