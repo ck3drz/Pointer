@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { AppState } from '../types';
 import { syncAccountState } from './cloudSync';
+import type { CloudSyncStatus } from './syncStatus';
+import { loadLastSyncedAt, saveLastSyncedAt } from './syncStorage';
 import type { ConflictResolutions, SyncConflict } from './syncReconciliation';
 
-export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'conflict' | 'error';
+export type { CloudSyncStatus } from './syncStatus';
 
 function statesEqual(left: AppState, right: AppState): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -37,11 +39,13 @@ export function useCloudSync(
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [choices, setChoices] = useState<Record<string, 'local' | 'remote'>>({});
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [pendingChanges, setPendingChanges] = useState(false);
   const stateRef = useRef(state);
   const userIdRef = useRef(userId);
   const readyRef = useRef(ready);
   const conflictsRef = useRef(conflicts);
   const choicesRef = useRef(choices);
+  const syncedStateRef = useRef<AppState | null>(null);
   const generationRef = useRef(0);
   const inFlightRef = useRef(false);
   const rerunRef = useRef(false);
@@ -94,9 +98,13 @@ export function useCloudSync(
           );
           if (outcome.conflicts.length > 0) {
             setStatus('conflict');
+            setPendingChanges(true);
           } else {
             setStatus('synced');
             setLastSyncedAt(outcome.syncedAt);
+            if (outcome.syncedAt !== null) saveLastSyncedAt(currentUserId, outcome.syncedAt);
+            syncedStateRef.current = outcome.state;
+            setPendingChanges(false);
           }
         } while (rerunRef.current);
       } catch (cause) {
@@ -105,6 +113,7 @@ export function useCloudSync(
           const message = cause instanceof Error ? cause.message : String(cause);
           setError(message);
           setStatus('error');
+          setPendingChanges(true);
         }
       } finally {
         inFlightRef.current = false;
@@ -124,15 +133,20 @@ export function useCloudSync(
   useEffect(() => {
     generationRef.current += 1;
     pendingResolutionsRef.current = null;
+    syncedStateRef.current = null;
     setStatus('idle');
     setError(null);
     setConflicts([]);
     setChoices({});
-    setLastSyncedAt(null);
+    setLastSyncedAt(userId ? loadLastSyncedAt(userId) : null);
+    setPendingChanges(false);
   }, [userId]);
 
   useEffect(() => {
     if (!userId || !ready) return;
+    if (!syncedStateRef.current || !statesEqual(state, syncedStateRef.current)) {
+      setPendingChanges(true);
+    }
     const timer = window.setTimeout(() => requestSyncRef.current(), 500);
     return () => window.clearTimeout(timer);
   }, [userId, ready, state]);
@@ -186,6 +200,7 @@ export function useCloudSync(
     conflicts,
     choices,
     lastSyncedAt,
+    pendingChanges,
     retry: () => requestSync(),
     chooseConflict,
     applyChoices,

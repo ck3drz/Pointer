@@ -1,5 +1,18 @@
-import type { Course, CourseProgress } from '../types';
+import type { AppState, Course, CourseProgress } from '../types';
 import { TYPE_LABEL } from './lessonTypes';
+
+/** Резервная копия всей локальной библиотеки: курсы, прогресс, заметки и расписание. */
+export function libraryToJson(state: AppState, exportedAt = new Date()): string {
+  return JSON.stringify(
+    {
+      schema: 'pointer-backup/v1',
+      exportedAt: exportedAt.toISOString(),
+      ...state,
+    },
+    null,
+    2,
+  );
+}
 
 export function courseToJson(course: Course): string {
   const blueprint = {

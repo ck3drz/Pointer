@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StorageLike } from './store';
 import { createCourse, loadState, saveState, STORAGE_KEY } from './store';
-import { accountStateKey, loadAccountState } from './syncStorage';
+import {
+  accountStateKey,
+  loadAccountState,
+  loadLastSyncedAt,
+  saveLastSyncedAt,
+} from './syncStorage';
 import { demoBlueprint } from '../data/demo';
 
 function memoryStorage(): StorageLike {
@@ -49,5 +54,23 @@ describe('syncStorage', () => {
     expect(() => loadAccountState('account-a', storage)).toThrow('Локальные данные повреждены');
     expect(storage.getItem(STORAGE_KEY)).toBe(damaged);
     expect(storage.getItem(accountStateKey('account-a'))).toBeNull();
+  });
+
+  it('хранит время последней синхронизации отдельно для каждого аккаунта', () => {
+    const storage = memoryStorage();
+    expect(loadLastSyncedAt('account-a', storage)).toBeNull();
+
+    saveLastSyncedAt('account-a', 1_700_000_000_000, storage);
+    saveLastSyncedAt('account-b', 1_700_000_100_000, storage);
+
+    expect(loadLastSyncedAt('account-a', storage)).toBe(1_700_000_000_000);
+    expect(loadLastSyncedAt('account-b', storage)).toBe(1_700_000_100_000);
+    expect(loadLastSyncedAt('account-c', storage)).toBeNull();
+  });
+
+  it('не падает из-за испорченного времени синхронизации', () => {
+    const storage = memoryStorage();
+    storage.setItem('pointer/sync/last/account-a', 'не число');
+    expect(loadLastSyncedAt('account-a', storage)).toBeNull();
   });
 });

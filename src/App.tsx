@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, Route } from './types';
 import { createCourse, emptyProgress, loadState, saveState, touchCourse } from './lib/store';
 import { accountStateKey, loadAccountState } from './lib/syncStorage';
+import { libraryToJson } from './lib/export';
+import { downloadText } from './lib/download';
 import { useCloudSync } from './lib/useCloudSync';
 import type { LessonPatch } from './lib/lessonMaterial';
 import { scheduleKey } from './lib/schedule';
@@ -334,6 +336,11 @@ export default function App() {
     );
   }
 
+  function handleDownloadBackup() {
+    const date = new Date().toISOString().slice(0, 10);
+    downloadText(`pointer-backup-${date}.json`, libraryToJson(state), 'application/json');
+  }
+
   function handleDismissLessonHint() {
     setOnboarding((prev) => dismissOnboardingHint(prev, 'lessonHintDismissed'));
   }
@@ -599,6 +606,10 @@ export default function App() {
             authEnabled={auth.configured}
             syncStatus={sync.status}
             syncError={sync.error}
+            syncLastSyncedAt={sync.lastSyncedAt}
+            syncPending={sync.pendingChanges}
+            onRetrySync={sync.retry}
+            onDownloadBackup={handleDownloadBackup}
             offline={pwa.offline}
             syncTraining={syncTraining}
             onInspectSync={handleInspectSync}
@@ -610,6 +621,10 @@ export default function App() {
               authEnabled={auth.configured}
               syncStatus={sync.status}
               syncError={sync.error}
+              syncLastSyncedAt={sync.lastSyncedAt}
+              syncPending={sync.pendingChanges}
+              onRetrySync={sync.retry}
+              onDownloadBackup={handleDownloadBackup}
               offline={pwa.offline}
               syncTraining={syncTraining}
               onInspectSync={handleInspectSync}
@@ -623,6 +638,10 @@ export default function App() {
           authEnabled={auth.configured}
           syncStatus={sync.status}
           syncError={sync.error}
+          syncLastSyncedAt={sync.lastSyncedAt}
+          syncPending={sync.pendingChanges}
+          onRetrySync={sync.retry}
+          onDownloadBackup={handleDownloadBackup}
           offline={pwa.offline}
           syncTraining={syncTraining}
           onInspectSync={handleInspectSync}
@@ -655,14 +674,6 @@ export default function App() {
               >
                 {localStorageError} Синхронизация приостановлена, пока локальное сохранение не
                 заработает.
-              </p>
-            )}
-            {sync.error && route.name !== 'account' && (
-              <p
-                role="alert"
-                className="mx-auto mt-4 max-w-5xl rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
-              >
-                {sync.error}
               </p>
             )}
             {onboardingNotice && (
@@ -734,6 +745,7 @@ export default function App() {
                 courses={state.courses}
                 progress={state.progress}
                 onDelete={handleDelete}
+                onOpenDemo={handleOpenDemo}
               />
             </>
           ))}
@@ -859,7 +871,12 @@ export default function App() {
         onDismiss={sync.dismissConflicts}
       />
       <Footer />
-      <MobileNav route={route} user={auth.user} authEnabled={auth.configured} />
+      <MobileNav
+        route={route}
+        user={auth.user}
+        authEnabled={auth.configured}
+        onOpenDemo={handleOpenDemo}
+      />
     </div>
   );
 }

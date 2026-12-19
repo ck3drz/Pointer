@@ -8,6 +8,7 @@ interface MobileNavProps {
   route: Route;
   user?: AuthUser | null;
   authEnabled?: boolean;
+  onOpenDemo?: () => void;
 }
 
 function NavItem({
@@ -32,6 +33,46 @@ function NavItem({
       {icon}
       <span>{label}</span>
     </a>
+  );
+}
+
+function AddSheet({ onClose, onOpenDemo }: { onClose: () => void; onOpenDemo?: () => void }) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const itemClass = 'flex min-h-12 items-center border-b border-line text-ink';
+
+  return (
+    <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Добавить курс">
+      <button type="button" onClick={onClose} aria-label="Закрыть" className="absolute inset-0 bg-ink/30" />
+      <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-line bg-surface px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-5">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" aria-hidden="true" />
+        <p className="mb-2 font-display text-lg">Добавить курс</p>
+        <nav className="flex flex-col text-[15px]" aria-label="Способы добавить курс">
+          <a href="#/import" onClick={onClose} className={itemClass}>
+            Импортировать JSON
+          </a>
+          <a href="#/ai" onClick={onClose} className={itemClass}>
+            Создать с помощью AI
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenDemo?.();
+            }}
+            className={`${itemClass} w-full text-left`}
+          >
+            Открыть демо
+          </button>
+        </nav>
+      </div>
+    </div>
   );
 }
 
@@ -83,8 +124,9 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function MobileNav({ route, user = null, authEnabled = false }: MobileNavProps) {
+export function MobileNav({ route, user = null, authEnabled = false, onOpenDemo }: MobileNavProps) {
   const [open, setOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const inLibrary = route.name === 'library' || route.name === 'course' || route.name === 'lesson';
   const inImport = route.name === 'import' || route.name === 'ai';
   const inAccount = route.name === 'account' || route.name === 'login';
@@ -103,14 +145,19 @@ export function MobileNav({ route, user = null, authEnabled = false }: MobileNav
             label="Расписание"
             icon={<ClockIcon className="h-5 w-5" />}
           />
-          <a
-            href="#/import"
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={addOpen}
             aria-current={inImport ? 'page' : undefined}
-            className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] text-muted"
+            className={`flex min-h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] ${
+              inImport ? 'text-accent' : 'text-muted'
+            }`}
           >
             <PlusIcon className="h-5 w-5" />
             <span>Добавить</span>
-          </a>
+          </button>
           {authEnabled && (
             <NavItem
               href={user ? '#/account' : '#/login'}
@@ -132,6 +179,7 @@ export function MobileNav({ route, user = null, authEnabled = false }: MobileNav
         </div>
       </nav>
       {open && <MoreSheet onClose={() => setOpen(false)} />}
+      {addOpen && <AddSheet onClose={() => setAddOpen(false)} onOpenDemo={onOpenDemo} />}
     </>
   );
 }
