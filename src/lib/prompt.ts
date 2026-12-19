@@ -1,4 +1,10 @@
 import { plural } from './text';
+import type { CourseBlueprint } from '../types';
+
+export interface PromptFeedback {
+  path: string;
+  message: string;
+}
 
 export interface SkeletonPromptInput {
   topic: string;
@@ -80,7 +86,7 @@ function volumeLine(duration: string, hoursPerWeek: string): string {
   return `Объём: около ${ruNumber(volume.hours)} ч (${duration} × ${hoursPerWeek} в неделю). При уроках по 25–45 минут это примерно ${volume.lessons} ${lessonsWord}. Не выходи за объём больше чем на 20%.`;
 }
 
-export function buildSkeletonPrompt(input: SkeletonPromptInput): string {
+function fillCoursePrompt(template: string, input: SkeletonPromptInput): string {
   const topic = input.topic.trim();
   const audience = input.audience?.trim() || 'не указана';
   const goal = input.goal?.trim();
@@ -88,15 +94,46 @@ export function buildSkeletonPrompt(input: SkeletonPromptInput): string {
   const hours = input.hoursPerWeek?.trim() || 'не указано';
   const goalLine = goal ? `\nЦель обучения: ${goal}.` : '';
 
-  return SKELETON_PROMPT_TEXT.replace('«ТЕМА КУРСА»', `«${topic}»`)
+  return template.replace('«ТЕМА КУРСА»', `«${topic}»`)
     .replace(
       'Кому: АУДИТОРИЯ. Срок: СРОК. Сколько времени в неделю: ЧАСЫ.',
       `Кому: ${audience}. Срок: ${duration}. Сколько времени в неделю: ${hours}.${goalLine}`,
-    )
-    .replace(
-      'Объём: посчитай его сам — срок × время в неделю.',
-      volumeLine(duration, hours),
     );
+}
+
+export function buildSkeletonPrompt(
+  input: SkeletonPromptInput,
+  feedback: readonly PromptFeedback[] = [],
+): string {
+  const prompt = fillCoursePrompt(SKELETON_PROMPT_TEXT, input).replace(
+    'Объём: посчитай его сам — срок × время в неделю.',
+    volumeLine(input.duration?.trim() || 'не указан', input.hoursPerWeek?.trim() || 'не указано'),
+  );
+  if (feedback.length === 0) return prompt;
+
+  return `${prompt}
+
+Замечания к предыдущему плану — обязательно учти их при создании каркаса:
+${feedback.map((item) => `— ${item.path ? `${item.path}: ` : ''}${item.message}`).join('\n')}`;
+}
+
+export function buildFullCoursePrompt(input: SkeletonPromptInput): string {
+  return fillCoursePrompt(PROMPT_TEXT, input);
+}
+
+export function buildCourseRepairPrompt(
+  course: CourseBlueprint,
+  feedback: readonly PromptFeedback[],
+): string {
+  return `Ты — методист и редактор учебных курсов. Исправь курс по замечаниям ниже.
+
+Замечания:
+${feedback.map((item) => `— ${item.path ? `${item.path}: ` : ''}${item.message}`).join('\n')}
+
+Сохрани тему, цель и полезное содержание курса. Внеси необходимые изменения, чтобы устранить замечания. Верни ПОЛНЫЙ исправленный курс только в валидном JSON по схеме course-blueprint/v1, без пояснений и markdown-обёртки.
+
+Текущий курс:
+${JSON.stringify(course, null, 2)}`;
 }
 
 export const SKELETON_PROMPT_TEXT = `Ты — методист и проектировщик учебных программ. Составь каркас курса по теме: «ТЕМА КУРСА».

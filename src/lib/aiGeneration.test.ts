@@ -6,6 +6,7 @@ import {
   applyLessonPatchToBlueprint,
   flattenBlueprintLessons,
   generateLesson,
+  repairCourse,
   generateSkeleton,
   retryReason,
 } from './aiGeneration';
@@ -120,6 +121,45 @@ describe('generateSkeleton', () => {
     await generateSkeleton(chat, { topic: 'Python' }, { model: 'test/model' });
 
     expect(temperatures).toEqual([0.4, 0.2]);
+  });
+});
+
+describe('repairCourse', () => {
+  it('передаёт исходный курс и замечания, суммируя токены повторов', async () => {
+    const calls: ChatMessage[][] = [];
+    let responseIndex = 0;
+    const chat: ChatFn = async (options) => {
+      calls.push(options.messages);
+      responseIndex += 1;
+      return {
+        content:
+          responseIndex === 1
+            ? JSON.stringify({ schema: 'course-blueprint/v1', title: 'Пусто', modules: [] })
+            : JSON.stringify(demoBlueprint),
+        usage:
+          responseIndex === 1
+            ? { promptTokens: 10, completionTokens: 2, totalTokens: 12 }
+            : { promptTokens: 20, completionTokens: 3, totalTokens: 23 },
+      };
+    };
+
+    const result = await repairCourse(
+      chat,
+      demoBlueprint,
+      [{ path: 'modules[0]', message: 'Добавь практику.' }],
+      { model: 'test/model' },
+    );
+
+    expect(result.blueprint.title).toBe(demoBlueprint.title);
+    expect(result.attempts).toBe(2);
+    expect(result.usage).toEqual({
+      promptTokens: 30,
+      completionTokens: 5,
+      totalTokens: 35,
+    });
+    expect(calls[0][1].content).toContain('Добавь практику.');
+    expect(calls[0][1].content).toContain(JSON.stringify(demoBlueprint, null, 2));
+    expect(calls[1].some((message) => message.content.includes('modules'))).toBe(true);
   });
 });
 

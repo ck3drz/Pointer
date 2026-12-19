@@ -45,6 +45,7 @@ test('советы по качеству показываются, но не б�
 
   await expect(page.getByText('Стоит поправить перед импортом')).toBeVisible();
   await expect(page.getByText(/осталась заглушка/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скопировать промпт исправлений' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Импортировать курс' }).click();
   await expect(page).toHaveURL(/#\/course\//);

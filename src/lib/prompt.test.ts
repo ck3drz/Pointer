@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildSkeletonPrompt, estimateCourseVolume, PROMPT_TEXT } from './prompt';
+import {
+  buildCourseRepairPrompt,
+  buildFullCoursePrompt,
+  buildSkeletonPrompt,
+  estimateCourseVolume,
+  PROMPT_TEXT,
+} from './prompt';
+import { demoBlueprint } from '../data/demo';
 
 describe('estimateCourseVolume', () => {
   it('считает недели и часы из диапазона', () => {
@@ -90,6 +97,40 @@ describe('buildSkeletonPrompt', () => {
     expect(prompt).toContain('небольшой проект');
     expect(prompt).toContain('не повторяй названия уроков');
     expect(prompt).toContain('description формулируй как результат');
+  });
+
+  it('передаёт замечания в повторный промпт', () => {
+    const prompt = buildSkeletonPrompt(
+      { topic: 'Python' },
+      [{ path: 'modules', message: 'Добавь практику.' }],
+    );
+
+    expect(prompt).toContain('Замечания к предыдущему плану');
+    expect(prompt).toContain('modules: Добавь практику.');
+  });
+});
+
+describe('course prompts', () => {
+  it('подставляет описание курса в полный промпт', () => {
+    const prompt = buildFullCoursePrompt({
+      topic: 'История искусства',
+      audience: 'Начинающие',
+      duration: '6 недель',
+      hoursPerWeek: '3 часа',
+    });
+
+    expect(prompt).toContain('«История искусства»');
+    expect(prompt).toContain('Кому: Начинающие. Срок: 6 недель. Сколько времени в неделю: 3 часа.');
+  });
+
+  it('включает исходный курс и замечания в промпт исправлений', () => {
+    const prompt = buildCourseRepairPrompt(demoBlueprint, [
+      { path: 'modules[0]', message: 'Добавь практику.' },
+    ]);
+
+    expect(prompt).toContain('modules[0]: Добавь практику.');
+    expect(prompt).toContain(JSON.stringify(demoBlueprint, null, 2));
+    expect(prompt).toContain('course-blueprint/v1');
   });
 });
 

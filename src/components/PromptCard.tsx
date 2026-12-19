@@ -1,12 +1,25 @@
 import { useState } from 'react';
-import { PROMPT_TEXT, SKELETON_PROMPT_TEXT } from '../lib/prompt';
+import {
+  buildFullCoursePrompt,
+  buildSkeletonPrompt,
+  type SkeletonPromptInput,
+} from '../lib/prompt';
 import { CopyButton } from './CopyButton';
 
 type PromptTab = 'skeleton' | 'full';
 
-export function PromptCard() {
+export function PromptCard({
+  input,
+  showCopy = true,
+}: {
+  input?: SkeletonPromptInput;
+  showCopy?: boolean;
+}) {
   const [tab, setTab] = useState<PromptTab>('skeleton');
-  const text = tab === 'skeleton' ? SKELETON_PROMPT_TEXT : PROMPT_TEXT;
+  const text =
+    tab === 'skeleton'
+      ? buildSkeletonPrompt(input ?? { topic: '' })
+      : buildFullCoursePrompt(input ?? { topic: '' });
 
   return (
     <section className="rounded-xl border border-line bg-surface p-5 sm:p-6">
@@ -19,7 +32,7 @@ export function PromptCard() {
               : 'Полный курс одним файлом: подходит, когда лимитов достаточно.'}
           </p>
         </div>
-        <CopyButton text={text} />
+        {showCopy && <CopyButton text={text} label="Скопировать промпт" />}
       </div>
 
       <div className="mt-4 inline-flex rounded-full border border-line bg-paper/60 p-1">
