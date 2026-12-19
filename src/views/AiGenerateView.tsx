@@ -50,6 +50,8 @@ interface AiGenerateViewProps {
     course: CourseBlueprint,
     options?: { openFirstLesson?: boolean; showResult?: boolean },
   ) => void;
+  /** Встроена в общий экран «Добавить курс»: собственная шапка не нужна. */
+  embedded?: boolean;
 }
 
 type BusyState = 'skeleton' | 'lessons' | 'lesson' | null;
@@ -83,7 +85,7 @@ function minutesCount(blueprint: CourseBlueprint): number {
   );
 }
 
-export function AiGenerateView({ onImport }: AiGenerateViewProps) {
+export function AiGenerateView({ onImport, embedded = false }: AiGenerateViewProps) {
   const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
   const [topic, setTopic] = useState('');
   const [audience, setAudience] = useState('Новичок без опыта');
@@ -436,6 +438,8 @@ export function AiGenerateView({ onImport }: AiGenerateViewProps) {
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+      {!embedded && (
+<>
       <a
         href="#/"
         className="inline-flex items-center gap-1.5 text-xs text-muted transition hover:text-ink"
@@ -475,6 +479,8 @@ export function AiGenerateView({ onImport }: AiGenerateViewProps) {
           </a>
         )}
       </div>
+</>
+      )}
 
       <div className="mt-8 grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
         <div className="space-y-5">

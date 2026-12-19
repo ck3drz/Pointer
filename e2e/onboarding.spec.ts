@@ -27,9 +27,8 @@ test('сценарий импорта проходит шаги обучения
   await page.getByRole('button', { name: /Импортировать готовый курс/ }).click();
 
   await expect(page).toHaveURL(/#\/import/);
-  const guide = page.getByRole('region', { name: 'Как импортировать курс' });
-  await expect(guide).toBeVisible();
-  await expect(guide.locator('ol > li')).toHaveCount(4);
+  await expect(page.getByRole('radio', { name: 'Вручную' })).toBeChecked();
+  await expect(page.getByRole('heading', { name: 'JSON курса' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Подставить демо' }).click();
   await page.getByRole('button', { name: 'Импортировать курс' }).click();
