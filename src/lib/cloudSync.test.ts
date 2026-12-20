@@ -68,6 +68,7 @@ function noteRow(overrides: Record<string, unknown> = {}): RawRow {
     note: 'Заметка',
     blocks: [],
     term: null,
+    annotations: [],
     updated_at: '2026-12-15T10:00:00Z',
     deleted_at: null,
     ...overrides,
@@ -133,6 +134,31 @@ describe('cloudRowsToState', () => {
         cloudRows({ notes: [noteRow({ term: { start: '2026-02-31', deadline: '2027-01-01' } })] }),
       ),
     ).toThrow(/некорректный срок курса/);
+  });
+
+  it('переносит аннотации к фрагментам и останавливается на повреждённых', () => {
+    const annotation = {
+      id: 'a1',
+      lessonKey: '0.0',
+      blockIndex: 0,
+      selectedText: 'цикл',
+      startOffset: 0,
+      endOffset: 4,
+      type: 'highlight',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const state = cloudRowsToState(
+      cloudRows({ notes: [noteRow({ note: null, annotations: [annotation] })] }),
+    );
+    expect(state.progress[LOCAL_COURSE_ID].annotations).toEqual([annotation]);
+
+    expect(() =>
+      cloudRowsToState(cloudRows({ notes: [noteRow({ annotations: [{ id: 'x' }] })] })),
+    ).toThrow(/повреждённая аннотация/);
+    expect(() =>
+      cloudRowsToState(cloudRows({ notes: [noteRow({ annotations: 'нет' })] })),
+    ).toThrow(/некорректный список аннотаций/);
   });
 
   it('игнорирует мягко удалённые записи и строки удалённого курса', () => {

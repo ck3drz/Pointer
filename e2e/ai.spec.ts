@@ -58,6 +58,7 @@ test('проверка подключения, подсказка при сме�
   await expect(page.getByText(/Ключ OpenRouter очищен/)).toBeVisible();
 
   await page.getByLabel('API-ключ OpenAI').fill('sk-openai-test');
+  await page.getByText('Расширенные настройки').click();
   await page.getByRole('checkbox', { name: /Запомнить ключ/ }).check();
   await expect(page.getByText('Ключ сохранён в этом браузере (localStorage).')).toBeVisible();
 
@@ -337,7 +338,7 @@ test('на мобильном результат генерации показы
 
   const formBox = await page.getByRole('heading', { name: 'Что за курс' }).boundingBox();
   const resultBox = await page.getByRole('heading', { name: 'Структура готова' }).boundingBox();
-  const settingsBox = await page.getByRole('heading', { name: 'Подключение' }).boundingBox();
+  const settingsBox = await page.getByRole('heading', { name: 'Подключите AI-провайдера' }).boundingBox();
   expect(formBox).not.toBeNull();
   expect(resultBox).not.toBeNull();
   expect(settingsBox).not.toBeNull();

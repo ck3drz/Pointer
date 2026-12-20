@@ -1,7 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppState, Course, CourseProgress, CourseBlueprint, CourseTerm, QuizResult, CustomBlock } from '../types';
+import { sanitizeAnnotations, type TextAnnotation } from './annotations';
 import { emptyProgress, saveState } from './store';
-import { accountStateKey, loadSyncBase, saveSyncBase } from './syncStorage';
+import {
+  accountStateKey,
+  annotationsBaselineSynced,
+  loadSyncBase,
+  markAnnotationsBaselineSynced,
+  saveSyncBase,
+} from './syncStorage';
 import {
   reconcileAppState,
   type ConflictResolutions,
@@ -63,6 +70,18 @@ function isQuizResult(value: unknown): value is QuizResult {
     typeof value.passed === 'boolean' &&
     typeof value.updatedAt === 'number'
   );
+}
+
+function normalizeAnnotations(value: unknown): TextAnnotation[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error('В облаке найден некорректный список аннотаций. Синхронизация остановлена.');
+  }
+  const annotations = sanitizeAnnotations(value);
+  if (annotations.length !== value.length) {
+    throw new Error('В облаке найдена повреждённая аннотация. Синхронизация остановлена.');
+  }
+  return annotations;
 }
 
 function normalizeBlocks(value: unknown): CustomBlock[] {
@@ -179,7 +198,7 @@ async function fetchCloudRows(client: SupabaseClient, userId: string): Promise<C
     fetchAllPages(async (from, to) => {
       const { data, error } = await client
         .from('course_notes')
-        .select('user_id,course_id,note,blocks,term,updated_at,deleted_at')
+        .select('user_id,course_id,note,blocks,term,annotations,updated_at,deleted_at')
         .eq('user_id', userId)
         .order('course_id')
         .range(from, to);
@@ -316,11 +335,13 @@ export function cloudRowsToState(rows: CloudRows): AppState {
     }
     const current = progress[courseId] ?? emptyProgress();
     const term = normalizeTerm(row.term);
+    const annotations = normalizeAnnotations(row.annotations);
     progress[courseId] = {
       ...current,
       courseNote: typeof row.note === 'string' ? row.note : '',
       blocks: normalizeBlocks(row.blocks),
       ...(term ? { term } : {}),
+      ...(annotations.length > 0 ? { annotations } : {}),
     };
   }
 
@@ -405,13 +426,15 @@ function stateToRows(state: AppState, userId: string, remoteCourses: RawRow[]): 
     const note = value.courseNote?.trim() ? value.courseNote : null;
     const blocks = value.blocks ?? [];
     const term = value.term ?? null;
-    if (note === null && blocks.length === 0 && term === null) continue;
+    const annotations = value.annotations ?? [];
+    if (note === null && blocks.length === 0 && term === null && annotations.length === 0) continue;
     notes.push({
       user_id: userId,
       course_id: cloudIdByClientId.get(courseId)!,
       note,
       blocks,
       term,
+      annotations,
       deleted_at: null,
     });
   }
@@ -555,6 +578,22 @@ async function writeCloudState(
   await applyTable(client, 'schedule', userId, remote.schedule, targetRows.schedule);
 }
 
+function withoutLegacyAnnotations(state: AppState): AppState {
+  let changed = false;
+  const progress: Record<string, CourseProgress> = {};
+  for (const [courseId, value] of Object.entries(state.progress)) {
+    if (value.annotations === undefined) {
+      progress[courseId] = value;
+      continue;
+    }
+    const rest = { ...value };
+    delete rest.annotations;
+    progress[courseId] = rest;
+    changed = true;
+  }
+  return changed ? { ...state, progress } : state;
+}
+
 function formatSyncError(cause: unknown): Error {
   if (cause instanceof Error && cause.message.startsWith('Схема Supabase')) return cause;
   if (cause instanceof Error && cause.message.startsWith('Данные в облаке изменились')) return cause;
@@ -575,10 +614,14 @@ export async function syncAccountState(
     const client = await loadSupabase();
     if (!client) throw new Error('Supabase не настроен. Проверьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY.');
 
-    const [baseState, remoteRows] = await Promise.all([
+    const [loadedBaseState, remoteRows] = await Promise.all([
       Promise.resolve(loadSyncBase(userId)),
       fetchCloudRows(client, userId),
     ]);
+    const baseState =
+      loadedBaseState && !annotationsBaselineSynced(userId)
+        ? withoutLegacyAnnotations(loadedBaseState)
+        : loadedBaseState;
     const remoteState = cloudRowsToState(remoteRows);
     const base = baseState ?? { courses: [], progress: {}, schedule: {} };
     const result = reconcileAppState(base, localState, remoteState, resolutions);
@@ -593,6 +636,7 @@ export async function syncAccountState(
 
     await writeCloudState(client, userId, remoteRows, result.state);
     saveSyncBase(userId, result.state);
+    markAnnotationsBaselineSynced(userId);
     return { state: result.state, conflicts: [], syncedAt: Date.now() };
   } catch (cause) {
     throw formatSyncError(cause);

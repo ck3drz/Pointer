@@ -26,6 +26,7 @@ function conflictTitle(conflict: SyncConflict): string {
     return `Прогресс занятия ${conflict.lessonKey ?? ''}`;
   }
   if (conflict.field === 'block') return 'Пользовательский блок';
+  if (conflict.field === 'annotation') return 'Аннотация к фрагменту';
   return 'Заметка к курсу';
 }
 

@@ -11,7 +11,8 @@ test('пустая библиотека показывает «Как начнё
 
   await page.getByRole('button', { name: 'Пропустить обучение' }).click();
   await expect(page.getByRole('status')).toContainText('Обучение пропущено');
-  await expect(page.getByRole('link', { name: 'Открыть «Помощь»' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Открыть обучение' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Закрыть уведомление об обучении' })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Как начнём?' })).toHaveCount(0);
@@ -58,9 +59,7 @@ test('сценарий импорта проходит шаги обучения
   await expect(noteHint).toBeVisible();
   await page.getByLabel('Заметка к уроку').fill('Моя первая заметка');
 
-  await expect(page.getByRole('status').filter({ hasText: 'Заметка сохранена' })).toContainText(
-    'синхронизируется после входа в аккаунт',
-  );
+  await expect(page.getByRole('status').filter({ hasText: 'Заметка сохранена' })).toBeVisible();
   await expect(page.getByText(/Освоение поинтера · 4 из 5/)).toBeVisible();
 
   const cloudButton = page.getByRole('button', { name: /Статус синхронизации/ });
@@ -68,7 +67,7 @@ test('сценарий импорта проходит шаги обучения
   const cloudPanel = page.getByRole('dialog', { name: 'Статус синхронизации' });
   await expect(cloudPanel).toBeVisible();
   await expect(cloudPanel).toContainText('Подсказка обучения');
-  await expect(cloudPanel).toContainText('Сейчас данные сохраняются только на этом устройстве');
+  await expect(cloudPanel).toContainText('Курс, прогресс и заметки сохраняются в этом браузере');
 
   await page.keyboard.press('Escape');
   await expect(cloudPanel).toHaveCount(0);

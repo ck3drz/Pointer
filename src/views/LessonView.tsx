@@ -10,6 +10,7 @@ import { LessonMaterial } from '../components/LessonMaterial';
 import { Quiz } from '../components/Quiz';
 import { ProgressRing } from '../components/Progress';
 import { LessonAssistant } from '../components/LessonAssistant';
+import { CourseOutline } from '../components/CourseSidebar';
 import { AnnotationLayer } from '../components/AnnotationLayer';
 import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
@@ -45,6 +46,7 @@ interface LessonViewProps {
   onDismissNoteHint: () => void;
   onDismissNoteConfirmation: () => void;
   chatOwnerId?: string | null;
+  onResetDemo?: () => void;
 }
 
 export function LessonView({
@@ -63,6 +65,7 @@ export function LessonView({
   onDismissNoteConfirmation,
   onAnnotationsChange,
   chatOwnerId,
+  onResetDemo,
 }: LessonViewProps) {
   const module = course.modules[moduleIndex];
   const lesson = module?.lessons[lessonIndex];
@@ -76,9 +79,21 @@ export function LessonView({
     return () => window.removeEventListener('assistant:toggle', toggle);
   }, []);
   const [assistantSelection, setAssistantSelection] = useState<AssistantSelection | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   useEffect(() => {
     setAssistantSelection(null);
   }, [moduleIndex, lessonIndex]);
+  useEffect(() => {
+    if (!outlineOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOutlineOpen(false);
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [outlineOpen]);
   if (!module || !lesson) return null;
 
   const key = lessonKey(moduleIndex, lessonIndex);
@@ -207,14 +222,24 @@ export function LessonView({
           <ArrowLeftIcon className="h-3.5 w-3.5" />
           К курсу
         </a>
-        <span className="text-xs tabular-nums text-muted">
-          Урок {position + 1} из {lessons.length}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs tabular-nums text-muted">
+            Урок {position + 1} из {lessons.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => setOutlineOpen(true)}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 lg:hidden"
+          >
+            Содержание
+          </button>
+        </div>
       </div>
 
       {isDemo && (
         <div className="mt-5 max-w-2xl">
-          <DemoNotice />
+          <DemoNotice onReset={onResetDemo} />
         </div>
       )}
 
@@ -241,13 +266,12 @@ export function LessonView({
             ref={primaryRef}
             type="button"
             onClick={runPrimary}
-            className="ml-1 inline-flex items-center gap-2 rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            title="Ctrl + Enter или ⌘ + Enter на macOS"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            className="ml-1 inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
           >
             {done ? <ArrowRightIcon className="h-3.5 w-3.5" /> : <CheckIcon className="h-3.5 w-3.5" />}
             {primaryLabel}
-            <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-normal">
-              Ctrl Enter
-            </kbd>
           </button>
           {done && (
             <button
@@ -261,9 +285,11 @@ export function LessonView({
           <button
             type="button"
             aria-expanded={assistantOpen}
+            aria-label="Спросить AI по текущему уроку"
+            title="Спросить AI по текущему уроку"
             onMouseDown={() => setAssistantSelection(readWindowSelection())}
             onClick={() => setAssistantOpen((value) => !value)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-muted transition hover:border-accent/40 hover:text-ink"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line px-3.5 py-2 text-xs text-muted transition hover:border-accent/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             Спросить AI
           </button>
@@ -274,7 +300,8 @@ export function LessonView({
         <button
           type="button"
           onClick={() => setAssistantOpen(true)}
-          aria-label="Открыть AI-ассистента"
+          aria-label="Спросить AI по текущему уроку"
+          title="Спросить AI по текущему уроку"
           className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 rounded-l-xl border border-r-0 border-line bg-surface p-2.5 text-accent shadow-sm transition hover:bg-accent-soft lg:block"
         >
           <SparkIcon className="h-4 w-4" />
@@ -360,6 +387,32 @@ export function LessonView({
               <ArrowRightIcon className="h-3.5 w-3.5" />
             </a>
           )}
+        </section>
+      )}
+
+      {isDemo && done && (
+        <section
+          aria-label="Завершение демо"
+          className="mt-6 max-w-3xl rounded-xl border border-accent/30 bg-accent-soft/35 p-4 sm:p-5"
+        >
+          <p className="font-display text-lg leading-snug text-ink">Вы попробовали основной сценарий</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Теперь создайте свой курс или импортируйте готовый план.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href="#/ai"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              Создать курс
+            </a>
+            <a
+              href="#/import"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-xs font-medium text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Импортировать JSON
+            </a>
+          </div>
         </section>
       )}
 
@@ -477,7 +530,7 @@ export function LessonView({
               placeholder="Конспект, вопросы, что застряло…"
               className="mt-2 w-full resize-y rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
             />
-            <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически в этом браузере.</p>
+            <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически</p>
             {showNoteSaved && (
               <div
                 role="status"
@@ -494,10 +547,6 @@ export function LessonView({
                     <CloseIcon className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <p className="mt-0.5 text-muted">
-                  Она будет доступна вместе с курсом на этом устройстве и синхронизируется после
-                  входа в аккаунт.
-                </p>
               </div>
             )}
           </section>
@@ -599,6 +648,39 @@ export function LessonView({
           </div>
         </aside>
       </div>
+
+      {outlineOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Содержание курса">
+          <button
+            type="button"
+            aria-label="Закрыть содержание"
+            className="absolute inset-0 bg-ink/30"
+            onClick={() => setOutlineOpen(false)}
+          />
+          <div
+            className="absolute inset-y-0 left-0 flex w-[min(21rem,90vw)] flex-col overflow-y-auto border-r border-line bg-paper p-4 shadow-xl"
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest('a')) setOutlineOpen(false);
+            }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium text-ink">Содержание</p>
+                <p className="truncate text-[11px] text-muted">{course.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOutlineOpen(false)}
+                aria-label="Закрыть содержание"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+            <CourseOutline course={course} progress={progress} current={{ moduleIndex, lessonIndex }} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

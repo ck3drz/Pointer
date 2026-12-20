@@ -53,6 +53,42 @@ describe('reconcileAppState', () => {
     expect(result.state.progress[course.id].done['0.0']).toBe(true);
   });
 
+  it('объединяет аннотации с разных устройств и оставляет конфликт редактирования на выбор', () => {
+    const course = createCourse(demoBlueprint, 'import');
+    const base = state(course);
+    const annotation = {
+      id: 'a1',
+      lessonKey: '0.0',
+      blockIndex: 0,
+      selectedText: 'цикл',
+      startOffset: 0,
+      endOffset: 4,
+      type: 'highlight' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const local = structuredClone(base);
+    local.progress[course.id].annotations = [annotation];
+    const remote = structuredClone(base);
+    remote.progress[course.id].annotations = [
+      { ...annotation, id: 'a2', selectedText: 'условие', startOffset: 5, endOffset: 12 },
+    ];
+
+    const merged = reconcileAppState(base, local, remote);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.state.progress[course.id].annotations?.map((item) => item.id).sort()).toEqual([
+      'a1',
+      'a2',
+    ]);
+
+    const changedLocal = structuredClone(base);
+    changedLocal.progress[course.id].annotations = [{ ...annotation, noteText: 'Моя заметка' }];
+    const changedRemote = structuredClone(base);
+    changedRemote.progress[course.id].annotations = [{ ...annotation, noteText: 'Чужая заметка' }];
+    const conflicted = reconcileAppState(base, changedLocal, changedRemote);
+    expect(conflicted.conflicts.map((conflict) => conflict.field)).toEqual(['annotation']);
+  });
+
   it('сохраняет локальные выделения при синхронизации с облаком', () => {
     const course = createCourse(demoBlueprint, 'import');
     const base = state(course);

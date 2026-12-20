@@ -786,10 +786,10 @@ export function AiGenerateView({
           <section className="order-5 rounded-xl border border-line bg-surface p-5 sm:p-6 lg:order-none lg:col-start-2 lg:row-start-1">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-xl">Подключение</h2>
+                <h2 className="font-display text-xl">Подключите AI-провайдера</h2>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Выберите провайдера и вставьте свой ключ. Запросы идут из браузера прямо в
-                  выбранный сервис.
+                  Выберите провайдера, вставьте свой API-ключ и проверьте подключение. Запросы
+                  идут из браузера прямо в выбранный сервис.
                 </p>
               </div>
               <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[10px] font-medium text-accent">
@@ -797,143 +797,89 @@ export function AiGenerateView({
               </span>
             </div>
 
-            <label className="mt-4 block">
-              <span className="text-[11px] text-muted">Провайдер</span>
-              <select
-                value={settings.provider}
-                onChange={(event) =>
-                  handleProviderChange(event.target.value as AiProviderId)
-                }
-                disabled={isBusy || checking}
-                className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              >
-                {AI_PROVIDERS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {settings.provider === 'custom' && (
-              <label className="mt-3 block">
-                <span className="text-[11px] text-muted">Адрес сервера</span>
-                <input
-                  type="url"
-                  value={settings.baseUrl}
-                  onChange={(event) => {
-                    setSettings((prev) => ({ ...prev, baseUrl: event.target.value }));
-                    setCheckResult(null);
-                  }}
-                  onBlur={(event) =>
-                    saveAiSettings({ ...settings, baseUrl: event.currentTarget.value })
+            <div className="mt-4 space-y-1.5">
+              <p className="text-[11px] font-medium text-ink">1. Выберите провайдера</p>
+              <label className="block">
+                <span className="sr-only">Провайдер</span>
+                <select
+                  value={settings.provider}
+                  onChange={(event) =>
+                    handleProviderChange(event.target.value as AiProviderId)
                   }
-                  placeholder="http://localhost:11434/v1"
-                  autoComplete="off"
-                  spellCheck={false}
                   disabled={isBusy || checking}
-                  className="mt-1.5 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-                <span className="mt-1 block text-[11px] leading-relaxed text-muted">
-                  Адрес до /v1: клиент сам добавит /chat/completions. Для Ollama хватит
-                  http://localhost:11434/v1.
-                </span>
-              </label>
-            )}
-
-            <label className="mt-3 block">
-              <span className="text-[11px] text-muted">
-                API-ключ {provider.label}
-                {provider.requiresKey ? '' : ' (если нужен)'}
-              </span>
-              <input
-                type="password"
-                value={settings.apiKey}
-                onChange={(event) => handleKeyChange(event.target.value)}
-                onBlur={(event) =>
-                  saveAiSettings({ ...settings, apiKey: event.currentTarget.value })
-                }
-                placeholder={provider.keyPlaceholder}
-                autoComplete="off"
-                disabled={isBusy || checking}
-                className="mt-1.5 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              />
-            </label>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] leading-relaxed text-muted">
-                {settings.apiKey.trim()
-                  ? settings.remember
-                    ? 'Ключ сохранён в этом браузере (localStorage).'
-                    : 'Ключ хранится только в памяти вкладки до перезагрузки.'
-                  : 'Ключ не задан.'}
-              </span>
-              {settings.apiKey.trim() && (
-                <button
-                  type="button"
-                  onClick={handleForgetKey}
-                  disabled={isBusy || checking}
-                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-muted transition hover:border-danger/40 hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
                 >
-                  Забыть ключ
-                </button>
+                  {AI_PROVIDERS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {settings.provider === 'custom' && (
+                <p className="text-[11px] leading-relaxed text-muted">
+                  Для своего сервера укажите Base URL в «Расширенных настройках».
+                </p>
               )}
             </div>
-            {providerHint && !settings.apiKey.trim() && (
-              <p className="mt-1.5 text-[11px] leading-relaxed text-accent">{providerHint}</p>
-            )}
-            {provider.keysUrl && (
-              <a
-                href={provider.keysUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-1 inline-flex text-[11px] text-accent hover:underline"
-              >
-                Получить ключ в {provider.label} →
-              </a>
-            )}
 
-            <label className="mt-3 block">
-              <span className="text-[11px] text-muted">
-                Модель
-              </span>
-              <input
-                type="text"
-                list="ai-models"
-                value={settings.model}
-                onChange={(event) => {
-                  setSettings((prev) => ({ ...prev, model: event.target.value }));
-                  setCheckResult(null);
-                }}
-                onBlur={(event) =>
-                  saveAiSettings({ ...settings, model: event.currentTarget.value })
-                }
-                placeholder={provider.defaultModel || 'ID модели'}
-                disabled={isBusy || checking}
-                className="mt-1.5 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              />
-              <datalist id="ai-models">
-                {provider.models.map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                {provider.note ?? `По умолчанию — ${provider.defaultModel}.`}
-              </p>
-            </label>
+            <div className="mt-3 space-y-1.5">
+              <p className="text-[11px] font-medium text-ink">2. Вставьте API-ключ</p>
+              <label className="block">
+                <span className="text-[11px] text-muted">
+                  API-ключ {provider.label}
+                  {provider.requiresKey ? '' : ' (если нужен)'}
+                </span>
+                <input
+                  type="password"
+                  value={settings.apiKey}
+                  onChange={(event) => handleKeyChange(event.target.value)}
+                  onBlur={(event) =>
+                    saveAiSettings({ ...settings, apiKey: event.currentTarget.value })
+                  }
+                  placeholder={provider.keyPlaceholder}
+                  autoComplete="off"
+                  disabled={isBusy || checking}
+                  className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] leading-relaxed text-muted">
+                  {settings.apiKey.trim()
+                    ? settings.remember
+                      ? 'Ключ сохранён в этом браузере (localStorage).'
+                      : 'Ключ хранится только в памяти вкладки до перезагрузки.'
+                    : 'Ключ не задан.'}
+                </span>
+                {settings.apiKey.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleForgetKey}
+                    disabled={isBusy || checking}
+                    className="rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-muted transition hover:border-danger/40 hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Забыть ключ
+                  </button>
+                )}
+              </div>
+              {providerHint && !settings.apiKey.trim() && (
+                <p className="text-[11px] leading-relaxed text-accent">{providerHint}</p>
+              )}
+              {provider.keysUrl && (
+                <a
+                  href={provider.keysUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex text-[11px] text-accent hover:underline"
+                >
+                  Получить ключ в {provider.label} →
+                </a>
+              )}
+            </div>
 
-            <label className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted">
-              <input
-                type="checkbox"
-                checked={settings.remember}
-                onChange={(event) => handleRememberChange(event.target.checked)}
-                disabled={isBusy || checking}
-                className="mt-0.5 h-3.5 w-3.5 accent-[var(--color-accent)]"
-              />
-              Запомнить ключ в этом браузере. Без галочки он живёт только до перезагрузки страницы.
-            </label>
-
-            <div className="mt-3 rounded-xl border border-line bg-paper/60 p-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="mt-4 rounded-xl border border-line bg-paper/60 p-3">
+              <p className="text-[11px] font-medium text-ink">3. Проверьте подключение</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => void handleCheckConnection()}
@@ -959,6 +905,85 @@ export function AiGenerateView({
                 </p>
               )}
             </div>
+
+            <details className="mt-4 rounded-xl border border-line bg-paper/40 px-3 py-2">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-xs font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 [&::-webkit-details-marker]:hidden">
+                Расширенные настройки
+              </summary>
+              <div className="space-y-3 border-t border-line pt-3">
+                {settings.provider === 'custom' && (
+                  <label className="block">
+                    <span className="text-[11px] text-muted">Base URL</span>
+                    <input
+                      type="url"
+                      value={settings.baseUrl}
+                      onChange={(event) => {
+                        setSettings((prev) => ({ ...prev, baseUrl: event.target.value }));
+                        setCheckResult(null);
+                      }}
+                      onBlur={(event) =>
+                        saveAiSettings({ ...settings, baseUrl: event.currentTarget.value })
+                      }
+                      placeholder="http://localhost:11434/v1"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={isBusy || checking}
+                      className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+                    />
+                    <span className="mt-1 block text-[11px] leading-relaxed text-muted">
+                      Адрес до /v1: клиент сам добавит /chat/completions. Для Ollama хватит
+                      http://localhost:11434/v1.
+                    </span>
+                  </label>
+                )}
+
+                <label className="block">
+                  <span className="text-[11px] text-muted">Модель</span>
+                  <input
+                    type="text"
+                    list="ai-models"
+                    value={settings.model}
+                    onChange={(event) => {
+                      setSettings((prev) => ({ ...prev, model: event.target.value }));
+                      setCheckResult(null);
+                    }}
+                    onBlur={(event) =>
+                      saveAiSettings({ ...settings, model: event.currentTarget.value })
+                    }
+                    placeholder={provider.defaultModel || 'ID модели'}
+                    disabled={isBusy || checking}
+                    className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-xs text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+                  />
+                  <datalist id="ai-models">
+                    {provider.models.map((model) => (
+                      <option key={model} value={model} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                    {provider.note ?? `По умолчанию — ${provider.defaultModel}.`}
+                  </p>
+                </label>
+
+                <div>
+                  <p className="text-[11px] font-medium text-ink">Хранение ключа</p>
+                  <label className="mt-2 flex items-start gap-2 text-xs leading-relaxed text-muted">
+                    <input
+                      type="checkbox"
+                      checked={settings.remember}
+                      onChange={(event) => handleRememberChange(event.target.checked)}
+                      disabled={isBusy || checking}
+                      className="mt-0.5 h-3.5 w-3.5 accent-[var(--color-accent)]"
+                    />
+                    Запомнить ключ в этом браузере. Без галочки он живёт только до перезагрузки
+                    страницы.
+                  </label>
+                  <p className="mt-2 rounded-lg border border-line bg-surface px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+                    Ключ хранится только в этом браузере. На другом устройстве его потребуется
+                    ввести повторно. Не сохраняйте ключ на общем компьютере.
+                  </p>
+                </div>
+              </div>
+            </details>
 
             <p className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-[11px] leading-relaxed text-muted">
               <WarningIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />

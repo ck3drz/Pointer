@@ -39,7 +39,7 @@ describe('syncStatus', () => {
     });
     expect(view.kind).toBe('guest');
     expect(view.label).toBe('Только на этом устройстве');
-    expect(view.accessibleLabel).toContain('данные только на этом устройстве');
+    expect(view.accessibleLabel).toBe('Статус синхронизации: только на этом устройстве');
   });
 
   it('офлайн важнее состояния аккаунта и показывает локальное сохранение', () => {
@@ -94,9 +94,9 @@ describe('syncStatus', () => {
 
     const error = resolveCloudIndicator({ ...base, status: 'error' });
     expect(error.kind).toBe('error');
-    expect(error.label).toBe('Не удалось синхронизировать изменения');
+    expect(error.label).toBe('Ошибка синхронизации');
     expect(error.accessibleLabel).toBe(
-      'Статус синхронизации: не удалось синхронизировать изменения. Изменения сохранены локально',
+      'Статус синхронизации: ошибка синхронизации. Изменения сохранены локально',
     );
 
     expect(resolveCloudIndicator({ ...base, status: 'conflict' }).kind).toBe('conflict');

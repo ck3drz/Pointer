@@ -16,7 +16,7 @@ export const QUICK_COMMANDS: { mode: AssistantMode; label: string }[] = [
   { mode: 'explain', label: 'Объяснить проще' },
   { mode: 'example', label: 'Привести пример' },
   { mode: 'hint', label: 'Дать подсказку' },
-  { mode: 'quiz', label: 'Проверить, понял ли я тему' },
+  { mode: 'quiz', label: 'Проверить понимание' },
   { mode: 'exercise', label: 'Дать небольшое упражнение' },
   { mode: 'summarize', label: 'Сделать краткий конспект' },
   { mode: 'next_step', label: 'Что изучать дальше' },
