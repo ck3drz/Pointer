@@ -62,18 +62,37 @@ export function CourseDescriptionForm({
         </label>
       </div>
 
-      <label className="mt-3 block">
-        <span className="text-[11px] text-muted">Сколько времени в неделю</span>
-        <input
-          type="text"
-          value={value.hoursPerWeek ?? ''}
-          onChange={(event) => onChange({ ...value, hoursPerWeek: event.target.value })}
-          disabled={disabled}
-          className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
-        />
-      </label>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-[11px] text-muted">Срок</span>
+          <input
+            type="text"
+            value={value.duration ?? ''}
+            onChange={(event) => onChange({ ...value, duration: event.target.value })}
+            disabled={disabled}
+            placeholder="Например: 4 недели"
+            className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] text-muted">Сколько времени в неделю</span>
+          <input
+            type="text"
+            value={value.hoursPerWeek ?? ''}
+            onChange={(event) => onChange({ ...value, hoursPerWeek: event.target.value })}
+            disabled={disabled}
+            placeholder="Например: 2–3 часа"
+            className="mt-1.5 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+          />
+        </label>
+      </div>
 
       <div className="mt-4">{action}</div>
+      {!value.topic.trim() && (
+        <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          Сначала укажите тему — без неё основное действие недоступно.
+        </p>
+      )}
     </section>
   );
 }

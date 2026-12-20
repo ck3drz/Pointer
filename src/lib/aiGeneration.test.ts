@@ -9,6 +9,7 @@ import {
   repairCourse,
   generateSkeleton,
   retryReason,
+  sumUsage,
 } from './aiGeneration';
 
 function chatWith(responses: string[]): ChatFn {
@@ -160,6 +161,44 @@ describe('repairCourse', () => {
     expect(calls[0][1].content).toContain('Добавь практику.');
     expect(calls[0][1].content).toContain(JSON.stringify(demoBlueprint, null, 2));
     expect(calls[1].some((message) => message.content.includes('modules'))).toBe(true);
+  });
+
+  it('сохраняет потраченный usage в ошибке после неудачных попыток', async () => {
+    const chat = vi.fn<ChatFn>(async () => ({
+      content: 'не JSON',
+      usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12, cost: 0.001 },
+    }));
+
+    await expect(
+      generateSkeleton(chat, { topic: 'Python' }, { model: 'test/model', maxAttempts: 2 }),
+    ).rejects.toMatchObject({
+      name: 'AiGenerationError',
+      attempts: 2,
+      usage: {
+        promptTokens: 20,
+        completionTokens: 4,
+        totalTokens: 24,
+        cost: 0.002,
+      },
+    });
+  });
+});
+
+describe('sumUsage', () => {
+  it('складывает токены и стоимость, не выдумывая отсутствующие поля', () => {
+    expect(
+      sumUsage(
+        { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: 0.001 },
+        { promptTokens: 20, completionTokens: 7, totalTokens: 27, cost: 0.002 },
+      ),
+    ).toEqual({ promptTokens: 30, completionTokens: 12, totalTokens: 42, cost: 0.003 });
+
+    expect(sumUsage({ totalTokens: 10 }, { cost: 0.01 })).toBeUndefined();
+    expect(sumUsage(undefined, { totalTokens: 7 })).toEqual({ totalTokens: 7 });
+    expect(sumUsage({ promptTokens: 5 }, undefined)).toEqual({ promptTokens: 5 });
+    expect(sumUsage({ promptTokens: 5, cost: 0.01 }, { promptTokens: 3 })).toEqual({
+      promptTokens: 8,
+    });
   });
 });
 

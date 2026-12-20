@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { CourseBlueprint } from '../types';
 import { createDemoCourse } from '../data/demo';
 import { courseToJson } from '../lib/export';
-import { buildSkeletonPrompt, type SkeletonPromptInput } from '../lib/prompt';
+import { loadCourseDescription, saveCourseDescription } from '../lib/aiDraft';
+import { buildFullCoursePrompt, buildSkeletonPrompt, type SkeletonPromptInput } from '../lib/prompt';
 import { CourseDescriptionForm } from '../components/CourseDescriptionForm';
 import { CopyButton } from '../components/CopyButton';
 import { ImportPanel } from '../components/ImportPanel';
-import { PromptCard } from '../components/PromptCard';
+import { PromptCard, type PromptTab } from '../components/PromptCard';
 import { AiGenerateView } from './AiGenerateView';
 import { ArrowLeftIcon } from '../components/Icons';
 
@@ -17,6 +18,18 @@ const MODES: { value: AddCourseMode; label: string; hint: string }[] = [
   { value: 'ai', label: 'AI-генерация', hint: 'Курс собирает выбранный провайдер по вашему ключу' },
 ];
 
+const DEFAULT_DESCRIPTION: SkeletonPromptInput = {
+  topic: '',
+  audience: 'Новичок без опыта',
+  goal: '',
+  duration: '4 недели',
+  hoursPerWeek: '2–3 часа',
+};
+
+function modeHash(mode: AddCourseMode): string {
+  return mode === 'ai' ? '#/ai' : '#/import';
+}
+
 /** Единый экран добавления курса: переключатель режима, поле вставки и промпт, либо AI-генерация. */
 export function AddCourseView({
   initialMode = 'manual',
@@ -26,14 +39,55 @@ export function AddCourseView({
   onImport: (course: CourseBlueprint) => void;
 }) {
   const [mode, setMode] = useState<AddCourseMode>(initialMode);
-  const [courseDescription, setCourseDescription] = useState<SkeletonPromptInput>({
-    topic: '',
-    audience: 'Новичок без опыта',
-    goal: '',
-    duration: '4 недели',
-    hoursPerWeek: '2–3 часа',
+  const [promptTab, setPromptTab] = useState<PromptTab>('skeleton');
+  const [courseDescription, setCourseDescription] = useState<SkeletonPromptInput>(
+    () => loadCourseDescription() ?? DEFAULT_DESCRIPTION,
+  );
+  const modeRefs = useRef<Record<AddCourseMode, HTMLButtonElement | null>>({
+    manual: null,
+    ai: null,
   });
   const demoJson = useMemo(() => courseToJson(createDemoCourse()), []);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    saveCourseDescription(courseDescription);
+  }, [courseDescription]);
+
+  function selectMode(next: AddCourseMode, focus = false) {
+    if (next !== mode) {
+      setMode(next);
+      const nextHash = modeHash(next);
+      if (window.location.hash !== nextHash) window.location.hash = nextHash;
+    }
+    if (focus) modeRefs.current[next]?.focus();
+  }
+
+  function handleModeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const order: AddCourseMode[] = ['manual', 'ai'];
+    const currentIndex = order.indexOf(mode);
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % order.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + order.length) % order.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = order.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectMode(order[nextIndex], true);
+  }
+
+  const promptText =
+    promptTab === 'skeleton'
+      ? buildSkeletonPrompt(courseDescription)
+      : buildFullCoursePrompt(courseDescription);
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
@@ -57,6 +111,7 @@ export function AddCourseView({
         <div
           role="radiogroup"
           aria-label="Режим добавления курса"
+          onKeyDown={handleModeKeyDown}
           className="inline-flex rounded-full border border-line bg-surface p-1 text-sm"
         >
           {MODES.map((item) => {
@@ -64,10 +119,14 @@ export function AddCourseView({
             return (
               <button
                 key={item.value}
+                ref={(node) => {
+                  modeRefs.current[item.value] = node;
+                }}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => setMode(item.value)}
+                tabIndex={active ? 0 : -1}
+                onClick={() => selectMode(item.value)}
                 className={`rounded-full px-4 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink'
                 }`}
@@ -87,7 +146,7 @@ export function AddCourseView({
               onChange={setCourseDescription}
               action={
                 <CopyButton
-                  text={buildSkeletonPrompt(courseDescription)}
+                  text={promptText}
                   label="Скопировать промпт"
                   disabled={!courseDescription.topic.trim()}
                   variant="primary"
@@ -98,7 +157,12 @@ export function AddCourseView({
             <ImportPanel demoJson={demoJson} onImport={onImport} />
           </div>
           <div className="space-y-5">
-            <PromptCard input={courseDescription} showCopy={false} />
+            <PromptCard
+              input={courseDescription}
+              showCopy={false}
+              tab={promptTab}
+              onTabChange={setPromptTab}
+            />
           </div>
         </div>
       ) : (
