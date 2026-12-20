@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TextAnnotation } from './lib/annotations';
+import type { NoteItem } from './lib/notes';
 import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, Route } from './types';
 import { createCourse, emptyProgress, loadState, saveState, touchCourse } from './lib/store';
 import { accountStateKey, loadAccountState } from './lib/syncStorage';
@@ -47,6 +48,7 @@ import { SyncConflictDialog } from './components/SyncConflictDialog';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { CloseIcon } from './components/Icons';
 import { usePwaUpdate } from './lib/usePwaUpdate';
+import { useAiAccountSync } from './lib/useAiAccountSync';
 
 function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, '') || '/';
@@ -144,6 +146,7 @@ export default function App() {
     accountReady && localStorageError === null,
   );
   const pwa = usePwaUpdate();
+  const aiSync = useAiAccountSync(currentUserId, accountReady);
 
   useEffect(() => {
     if (auth.loading || activeUserId === currentUserId) return;
@@ -485,6 +488,29 @@ export default function App() {
   function handleCourseNote(courseId: string, courseNote: string) {
     updateProgress(courseId, (progress) => ({ ...progress, courseNote }));
     if (courseNote.trim()) advanceOnboarding('add-note');
+  }
+
+  function handleLessonNoteItems(courseId: string, key: string, items: NoteItem[]) {
+    updateProgress(courseId, (progress) => {
+      const lessonNoteItems = { ...(progress.lessonNoteItems ?? {}) };
+      if (items.length > 0) lessonNoteItems[key] = items;
+      else delete lessonNoteItems[key];
+      return {
+        ...progress,
+        ...(Object.keys(lessonNoteItems).length > 0
+          ? { lessonNoteItems }
+          : { lessonNoteItems: undefined }),
+      };
+    });
+    if (items.some((item) => item.text.trim())) advanceOnboarding('add-note');
+  }
+
+  function handleCourseNoteItems(courseId: string, items: NoteItem[]) {
+    updateProgress(courseId, (progress) => ({
+      ...progress,
+      ...(items.length > 0 ? { courseNoteItems: items } : { courseNoteItems: undefined }),
+    }));
+    if (items.some((item) => item.text.trim())) advanceOnboarding('add-note');
   }
 
   function handleAddBlock(courseId: string, title: string, content: string) {
@@ -854,6 +880,10 @@ export default function App() {
             syncError={sync.error}
             lastSyncedAt={sync.lastSyncedAt}
             onSync={sync.retry}
+            aiSyncStatus={aiSync.status}
+            aiSyncError={aiSync.error}
+            onAiSync={aiSync.retry}
+            aiSignedIn={Boolean(currentUserId)}
             pwa={pwa}
           />
         )}
@@ -869,6 +899,10 @@ export default function App() {
             syncError={sync.error}
             lastSyncedAt={sync.lastSyncedAt}
             onSync={sync.retry}
+            aiSyncStatus={aiSync.status}
+            aiSyncError={aiSync.error}
+            onAiSync={aiSync.retry}
+            aiSignedIn={Boolean(currentUserId)}
             pwa={pwa}
           />
         )}
@@ -880,6 +914,7 @@ export default function App() {
               course={activeCourse}
               progress={activeProgress}
               onCourseNoteChange={(note) => handleCourseNote(activeCourse.id, note)}
+              onCourseNoteItemsChange={(items) => handleCourseNoteItems(activeCourse.id, items)}
               onAddBlock={(title, content) => handleAddBlock(activeCourse.id, title, content)}
               onDeleteBlock={(blockId) => handleDeleteBlock(activeCourse.id, blockId)}
               term={activeProgress?.term}
@@ -907,7 +942,10 @@ export default function App() {
               chatOwnerId={activeUserId}
               onToggleDone={(key, done) => handleToggleDone(lessonCourse.id, key, done)}
               onNoteChange={(key, note) => handleNoteChange(lessonCourse.id, key, note)}
-            onAnnotationsChange={(key, next) => handleAnnotationsChange(lessonCourse.id, key, next)}
+              onLessonNoteItemsChange={(key, items) =>
+                handleLessonNoteItems(lessonCourse.id, key, items)
+              }
+              onAnnotationsChange={(key, next) => handleAnnotationsChange(lessonCourse.id, key, next)}
               onQuizComplete={(key, result) => handleQuizResult(lessonCourse.id, key, result)}
               onApplyLesson={(patch) =>
                 handleApplyLesson(

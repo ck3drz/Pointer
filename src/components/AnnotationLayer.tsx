@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import {
   createAnnotation,
   MAX_NOTE_CHARS,
@@ -9,6 +10,8 @@ import {
   type TextAnnotation,
 } from '../lib/annotations';
 import { applyAnnotationMarks, describeSelection, type SelectionInfo } from '../lib/annotationDom';
+import { FragmentQuote } from './FragmentQuote';
+import { CloseIcon } from './Icons';
 
 type Panel =
   | { kind: 'note'; selection: SelectionInfo; existing?: TextAnnotation }
@@ -17,26 +20,37 @@ type Panel =
 const btn =
   'inline-flex min-h-11 items-center justify-center rounded-full border border-line bg-surface px-3 py-2 text-xs text-ink shadow-sm transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
+function annotationNumber(annotations: TextAnnotation[], annotation: TextAnnotation): number | undefined {
+  if (annotation.type !== 'note') return undefined;
+  const ordered = annotations
+    .filter((item) => item.type === 'note' && item.lessonKey === annotation.lessonKey)
+    .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+  const index = ordered.findIndex((item) => item.id === annotation.id);
+  return index === -1 ? undefined : index + 1;
+}
+
 /**
- * Выделение фрагментов урока: панель действий над выделением, заметки и подсветка.
+ * Выделение фрагментов урока: панель действий, заметки, подсветка и сноски [N].
  * Данные лежат в прогрессе курса и синхронизируются вместе с ним.
  */
 export function AnnotationLayer({
   wrapperRef,
   lessonKey,
+  lessonTitle,
   annotations,
   onChange,
   onAskAi,
 }: {
   wrapperRef: RefObject<HTMLDivElement | null>;
   lessonKey: string;
+  lessonTitle: string;
   annotations: TextAnnotation[];
   onChange: (next: TextAnnotation[]) => void;
   onAskAi: (selection: SelectionInfo) => void;
 }) {
   const [toolbar, setToolbar] = useState<{
     top: number;
-    left: number;
+    narrow: boolean;
     selection: SelectionInfo;
     highlightIds?: string[];
   } | null>(null);
@@ -50,28 +64,49 @@ export function AnnotationLayer({
     return wrapperRef.current?.querySelector<HTMLElement>('.course-prose') ?? null;
   }
 
-  // Подсветка накладывается после каждого изменения списка аннотаций.
+  function isAnnotationUi(target: EventTarget | null): boolean {
+    return target instanceof Element && Boolean(target.closest('[data-annotation-ui]'));
+  }
+
+  // Подсветка и сноски накладываются после каждого изменения списка аннотаций.
   useEffect(() => {
     const root = proseRoot();
     if (!root) return;
-    const unresolvedCount = applyAnnotationMarks(root, annotations, (annotation) => {
+    const lessonAnnotations = annotations.filter((item) => item.lessonKey === lessonKey);
+    const noteNumbers = new Map<string, number>();
+    lessonAnnotations
+      .filter((item) => item.type === 'note')
+      .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+      .forEach((item, index) => noteNumbers.set(item.id, index + 1));
+
+    const unresolvedCount = applyAnnotationMarks(root, lessonAnnotations, (annotation) => {
       const mark = document.createElement('mark');
-      mark.className = 'annotation-highlight';
+      mark.className =
+        annotation.type === 'note'
+          ? 'annotation-highlight annotation-note'
+          : 'annotation-highlight';
       mark.dataset.annotationId = annotation.id;
+      const number = noteNumbers.get(annotation.id);
+      if (number !== undefined) mark.dataset.footnote = `[${number}]`;
+      mark.title = annotation.type === 'note' ? 'Открыть заметку к фрагменту' : 'Открыть аннотацию';
       return mark;
     });
     setUnresolved(unresolvedCount);
-  }, [annotations, wrapperRef]);
+  }, [annotations, lessonKey, wrapperRef]);
 
   // Выделение: панель действий показывается, когда выделен текст внутри одного блока урока.
   useEffect(() => {
+    let frame = 0;
+
     function highlightIdsFor(info: SelectionInfo): string[] {
       return overlappingHighlights(annotationsRef.current, lessonKey, info).map((item) => item.id);
     }
-    function readSelection(point?: { x: number; y: number }) {
+
+    function readSelection() {
       const root = proseRoot();
       const selection = window.getSelection();
       if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        setToolbar(null);
         return;
       }
       const range = selection.getRangeAt(0);
@@ -82,18 +117,32 @@ export function AnnotationLayer({
         return;
       }
       const rect = range.getBoundingClientRect();
+      const narrow =
+        typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
+      const viewportTop = rect.top - 64;
+      const top = Math.min(Math.max(viewportTop, 8), Math.max(8, window.innerHeight - 140));
       const highlightIds = highlightIdsFor(info);
       setToolbar({
-        top: point ? point.y : rect.top - 44,
-        left: point ? point.x : rect.left + rect.width / 2,
+        top,
+        narrow,
         selection: info,
         ...(highlightIds.length > 0 ? { highlightIds } : {}),
       });
     }
-    function onMouseUp() {
-      requestAnimationFrame(() => readSelection());
+
+    function onSelectionEvent(event: Event) {
+      // Нажатие на кнопку панели или поля заметки не должно пересчитывать выделение:
+      // иначе Safari на iOS успевает сбросить выделение до обработки click.
+      if (isAnnotationUi(event.target)) return;
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        readSelection();
+      });
     }
+
     function onContextMenu(event: MouseEvent) {
+      if (isAnnotationUi(event.target)) return;
       const root = proseRoot();
       const target = event.target as Element | null;
       if (!root || !target || !root.contains(target)) return;
@@ -106,7 +155,7 @@ export function AnnotationLayer({
         root.contains(selection.getRangeAt(0).commonAncestorContainer)
       ) {
         event.preventDefault();
-        readSelection({ x: event.clientX, y: event.clientY });
+        readSelection();
         return;
       }
 
@@ -115,11 +164,13 @@ export function AnnotationLayer({
         ? annotationsRef.current.find((item) => item.id === mark.dataset.annotationId)
         : undefined;
       if (annotation?.type === 'highlight') {
-        // Текст уже подсвечен: без обычного выделения показываем меню с удалением подсветки.
         event.preventDefault();
+        const rect = mark!.getBoundingClientRect();
         setToolbar({
-          top: event.clientY,
-          left: event.clientX,
+          top: Math.min(Math.max(rect.top - 64, 8), Math.max(8, window.innerHeight - 140)),
+          narrow:
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(max-width: 639px)').matches,
           selection: {
             blockIndex: annotation.blockIndex,
             startOffset: annotation.startOffset,
@@ -129,39 +180,46 @@ export function AnnotationLayer({
           highlightIds: [annotation.id],
         });
       }
-      // В остальных случаях без выделения оставляем меню браузера.
     }
+
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setToolbar(null);
         setPanel(null);
       }
     }
+
     function onClick(event: MouseEvent) {
+      if (isAnnotationUi(event.target)) return;
       const root = proseRoot();
       const target = event.target as HTMLElement;
       const mark = target.closest?.('mark[data-annotation-id]') as HTMLElement | null;
       if (!root || !mark || !root.contains(mark)) return;
       const annotation = annotationsRef.current.find((item) => item.id === mark.dataset.annotationId);
-      if (annotation) setPanel({ kind: 'view', annotation });
+      if (annotation) {
+        setToolbar(null);
+        setPanel({ kind: 'view', annotation });
+      }
     }
-    document.addEventListener('mouseup', onMouseUp);
-    document.addEventListener('touchend', onMouseUp);
-    document.addEventListener('keyup', onMouseUp);
+
+    document.addEventListener('mouseup', onSelectionEvent);
+    document.addEventListener('touchend', onSelectionEvent);
+    document.addEventListener('keyup', onSelectionEvent);
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('click', onClick);
     return () => {
-      document.removeEventListener('mouseup', onMouseUp);
-      document.removeEventListener('touchend', onMouseUp);
-      document.removeEventListener('keyup', onMouseUp);
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener('mouseup', onSelectionEvent);
+      document.removeEventListener('touchend', onSelectionEvent);
+      document.removeEventListener('keyup', onSelectionEvent);
       document.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('click', onClick);
     };
     // proseRoot читает актуальный wrapperRef, поэтому список зависимостей пустой.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [lessonKey]);
 
   function clearBrowserSelection() {
     window.getSelection()?.removeAllRanges();
@@ -227,96 +285,252 @@ export function AnnotationLayer({
     setPanel(null);
   }
 
+  function jumpToAnnotation(annotation: TextAnnotation) {
+    const root = proseRoot();
+    const mark = root?.querySelector<HTMLElement>(`mark[data-annotation-id="${annotation.id}"]`);
+    if (mark) {
+      mark.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      mark.focus?.({ preventScroll: true });
+    }
+    const isNarrow =
+      typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
+    if (isNarrow) setPanel(null);
+  }
+
+  function toSelection(annotation: TextAnnotation): SelectionInfo {
+    return {
+      blockIndex: annotation.blockIndex,
+      startOffset: annotation.startOffset,
+      endOffset: annotation.endOffset,
+      selectedText: annotation.selectedText,
+    };
+  }
+
   const lessonAnnotations = annotations.filter((item) => item.lessonKey === lessonKey);
   const noteCount = lessonAnnotations.filter((item) => item.type === 'note').length;
+  const activeNumber =
+    panel?.kind === 'view' && panel.annotation.type === 'note'
+      ? annotationNumber(annotations, panel.annotation)
+      : undefined;
+
+  const overlays =
+    typeof document === 'undefined'
+      ? null
+      : createPortal(
+          <>
+            {toolbar && (
+              <div
+                className={`pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-2 ${
+                  toolbar.narrow ? 'bottom-[calc(env(safe-area-inset-bottom)+0.75rem)]' : ''
+                }`}
+                style={toolbar.narrow ? undefined : { top: toolbar.top }}
+              >
+                <div
+                  data-annotation-ui="true"
+                  role="toolbar"
+                  aria-label="Действия с выделенным текстом"
+                  onMouseDown={(event) => event.preventDefault()}
+                  className="pointer-events-auto flex max-w-full flex-wrap justify-center gap-1.5 rounded-2xl border border-line bg-surface p-1.5 shadow-lg [touch-action:manipulation] [-webkit-user-select:none] select-none"
+                >
+                  <button
+                    type="button"
+                    className={btn}
+                    aria-label="Спросить AI по выделенному тексту"
+                    onClick={() => {
+                      onAskAi(toolbar.selection);
+                      clearBrowserSelection();
+                    }}
+                  >
+                    Спросить AI
+                  </button>
+                  <button
+                    type="button"
+                    className={btn}
+                    aria-label="Добавить заметку к выделенному тексту"
+                    onClick={() => openNote(toolbar.selection)}
+                  >
+                    Добавить заметку
+                  </button>
+                  <button
+                    type="button"
+                    className={btn}
+                    aria-label="Выделить цветом"
+                    onClick={() => highlightSelection(toolbar.selection)}
+                  >
+                    Выделить цветом
+                  </button>
+                  <button
+                    type="button"
+                    className={btn}
+                    aria-label="Копировать выделенный текст"
+                    onClick={() => {
+                      copySelection(toolbar.selection);
+                      clearBrowserSelection();
+                    }}
+                  >
+                    Копировать
+                  </button>
+                  {toolbar.highlightIds && toolbar.highlightIds.length > 0 && (
+                    <button
+                      type="button"
+                      className={btn}
+                      aria-label="Убрать выделение"
+                      onClick={() => removeHighlights(toolbar.highlightIds ?? [])}
+                    >
+                      Убрать выделение
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {panel && (
+              <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex justify-center px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+                <section
+                  data-annotation-ui="true"
+                  role="dialog"
+                  aria-modal="false"
+                  aria-label={panel.kind === 'note' ? 'Заметка к фрагменту' : 'Аннотация'}
+                  className="pointer-events-auto max-h-[72vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4 text-sm shadow-xl"
+                >
+                  {panel.kind === 'note' && (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-xs text-muted">Заметка к выделению</p>
+                        <button
+                          type="button"
+                          onClick={() => setPanel(null)}
+                          aria-label="Закрыть заметку"
+                          className="-mr-1 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                        >
+                          <CloseIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <FragmentQuote
+                        selection={panel.selection}
+                        lessonTitle={lessonTitle}
+                        number={
+                          panel.existing
+                            ? annotationNumber(annotations, panel.existing)
+                            : noteCount + 1
+                        }
+                        onJump={() => {
+                          if (panel.existing) jumpToAnnotation(panel.existing);
+                          else {
+                            const root = proseRoot();
+                            const blocks = root ? Array.from(root.children) : [];
+                            const block = blocks[panel.selection.blockIndex];
+                            block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+                            setPanel(null);
+                          }
+                        }}
+                        className="mt-2"
+                      />
+                      <textarea
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        maxLength={MAX_NOTE_CHARS}
+                        rows={4}
+                        placeholder="Введите заметку"
+                        aria-label="Текст заметки"
+                        autoFocus
+                        className="mt-3 w-full rounded-lg border border-line bg-paper px-3 py-2 text-ink placeholder:text-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
+                      />
+                      <div className="mt-3 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPanel(null)}
+                          className="min-h-11 rounded-lg px-3 py-1.5 text-xs text-muted hover:text-ink"
+                        >
+                          Отмена
+                        </button>
+                        <button
+                          type="button"
+                          onClick={saveNote}
+                          disabled={!draft.trim()}
+                          className="min-h-11 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-on-accent disabled:opacity-50"
+                        >
+                          Сохранить
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {panel.kind === 'view' && (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-xs text-muted">
+                          {panel.annotation.type === 'note' ? 'Заметка к фрагменту' : 'Выделение'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setPanel(null)}
+                          aria-label="Закрыть аннотацию"
+                          className="-mr-1 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                        >
+                          <CloseIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <FragmentQuote
+                        selection={toSelection(panel.annotation)}
+                        lessonTitle={lessonTitle}
+                        number={activeNumber}
+                        onJump={() => jumpToAnnotation(panel.annotation)}
+                        className="mt-2"
+                      />
+                      {panel.annotation.type === 'note' && (
+                        <p className="mt-3 whitespace-pre-wrap text-ink">{panel.annotation.noteText}</p>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {panel.annotation.type === 'note' && (
+                          <button
+                            type="button"
+                            className={btn}
+                            onClick={() => {
+                              setDraft(panel.annotation.noteText ?? '');
+                              setPanel({
+                                kind: 'note',
+                                selection: toSelection(panel.annotation),
+                                existing: panel.annotation,
+                              });
+                            }}
+                          >
+                            Редактировать
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={btn}
+                          onClick={() => {
+                            onAskAi(toSelection(panel.annotation));
+                            setPanel(null);
+                          }}
+                        >
+                          Спросить AI по выделению
+                        </button>
+                        <button
+                          type="button"
+                          className={btn}
+                          onClick={() => {
+                            onChange(removeAnnotation(annotations, panel.annotation.id));
+                            setPanel(null);
+                          }}
+                        >
+                          {panel.annotation.type === 'highlight' ? 'Убрать выделение' : 'Удалить'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              </div>
+            )}
+          </>,
+          document.body,
+        );
 
   return (
     <>
-      {toolbar && (
-        <div
-          role="toolbar"
-          aria-label="Действия с выделенным текстом"
-          className="fixed z-50 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap justify-center gap-1.5 rounded-2xl border border-line bg-surface p-1 shadow-lg"
-          style={{ top: Math.max(toolbar.top, 8), left: toolbar.left }}
-        >
-          <button type="button" className={btn} aria-label="Спросить AI по выделенному тексту" onClick={() => { onAskAi(toolbar.selection); clearBrowserSelection(); }}>
-            Спросить AI
-          </button>
-          <button type="button" className={btn} aria-label="Добавить заметку к выделенному тексту" onClick={() => openNote(toolbar.selection)}>
-            Добавить заметку
-          </button>
-          <button type="button" className={btn} aria-label="Выделить цветом" onClick={() => highlightSelection(toolbar.selection)}>
-            Выделить цветом
-          </button>
-          <button
-            type="button"
-            className={btn}
-            aria-label="Копировать выделенный текст"
-            onClick={() => {
-              copySelection(toolbar.selection);
-              clearBrowserSelection();
-            }}
-          >
-            Копировать
-          </button>
-          {toolbar.highlightIds && toolbar.highlightIds.length > 0 && (
-            <button
-              type="button"
-              className={btn}
-              aria-label="Убрать выделение"
-              onClick={() => removeHighlights(toolbar.highlightIds ?? [])}
-            >
-              Убрать выделение
-            </button>
-          )}
-        </div>
-      )}
-
-      {panel?.kind === 'note' && (
-        <section aria-label="Заметка к фрагменту" className="mt-4 rounded-xl border border-line bg-surface p-4 text-sm">
-          <p className="text-xs text-muted">Заметка к выделению</p>
-          <blockquote className="mt-1 border-l-2 border-accent/40 pl-3 text-muted">{panel.selection.selectedText}</blockquote>
-          <textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            maxLength={MAX_NOTE_CHARS}
-            rows={3}
-            placeholder="Введите заметку"
-            aria-label="Текст заметки"
-            className="mt-3 w-full rounded-lg border border-line bg-paper px-3 py-2 text-ink placeholder:text-subtle"
-          />
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={() => setPanel(null)} className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-ink">
-              Отмена
-            </button>
-            <button type="button" onClick={saveNote} disabled={!draft.trim()} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-on-accent disabled:opacity-50">
-              Сохранить
-            </button>
-          </div>
-        </section>
-      )}
-
-      {panel?.kind === 'view' && (
-        <section aria-label="Аннотация" className="mt-4 rounded-xl border border-line bg-surface p-4 text-sm">
-          <blockquote className="border-l-2 border-accent/40 pl-3 text-muted">{panel.annotation.selectedText}</blockquote>
-          {panel.annotation.type === 'note' && <p className="mt-3 whitespace-pre-wrap text-ink">{panel.annotation.noteText}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={btn} onClick={() => { setDraft(panel.annotation.noteText ?? ''); setPanel({ kind: 'note', selection: { blockIndex: panel.annotation.blockIndex, startOffset: panel.annotation.startOffset, endOffset: panel.annotation.endOffset, selectedText: panel.annotation.selectedText }, existing: panel.annotation }); }}>
-              Редактировать
-            </button>
-            <button type="button" className={btn} onClick={() => onAskAi({ blockIndex: panel.annotation.blockIndex, startOffset: panel.annotation.startOffset, endOffset: panel.annotation.endOffset, selectedText: panel.annotation.selectedText })}>
-              Спросить AI по выделению
-            </button>
-            <button type="button" className={btn} onClick={() => { onChange(removeAnnotation(annotations, panel.annotation.id)); setPanel(null); }}>
-              {panel.annotation.type === 'highlight' ? 'Убрать выделение' : 'Удалить'}
-            </button>
-            <button type="button" className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-ink" onClick={() => setPanel(null)}>
-              Закрыть
-            </button>
-          </div>
-        </section>
-      )}
-
+      {overlays}
       {(lessonAnnotations.length > 0 || unresolved > 0) && (
         <p className="mt-3 text-xs text-muted">
           Аннотации · {lessonAnnotations.length}

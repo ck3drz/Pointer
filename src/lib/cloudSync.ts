@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppState, Course, CourseProgress, CourseBlueprint, CourseTerm, QuizResult, CustomBlock } from '../types';
 import { sanitizeAnnotations, type TextAnnotation } from './annotations';
+import { sanitizeNoteItems, type NoteItem } from './notes';
 import { emptyProgress, saveState } from './store';
 import {
   accountStateKey,
@@ -82,6 +83,18 @@ function normalizeAnnotations(value: unknown): TextAnnotation[] {
     throw new Error('В облаке найдена повреждённая аннотация. Синхронизация остановлена.');
   }
   return annotations;
+}
+
+function normalizeNoteItems(value: unknown): NoteItem[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error('В облаке найден некорректный список заметок. Синхронизация остановлена.');
+  }
+  const items = sanitizeNoteItems(value);
+  if (items.length !== value.length) {
+    throw new Error('В облаке найдена повреждённая заметка. Синхронизация остановлена.');
+  }
+  return items;
 }
 
 function normalizeBlocks(value: unknown): CustomBlock[] {
@@ -187,7 +200,7 @@ async function fetchCloudRows(client: SupabaseClient, userId: string): Promise<C
     fetchAllPages(async (from, to) => {
       const { data, error } = await client
         .from('lesson_progress')
-        .select('user_id,course_id,lesson_key,done,done_at,note,quiz,updated_at,deleted_at')
+        .select('user_id,course_id,lesson_key,done,done_at,note,note_items,quiz,updated_at,deleted_at')
         .eq('user_id', userId)
         .order('course_id')
         .order('lesson_key')
@@ -198,7 +211,7 @@ async function fetchCloudRows(client: SupabaseClient, userId: string): Promise<C
     fetchAllPages(async (from, to) => {
       const { data, error } = await client
         .from('course_notes')
-        .select('user_id,course_id,note,blocks,term,annotations,updated_at,deleted_at')
+        .select('user_id,course_id,note,note_items,blocks,term,annotations,updated_at,deleted_at')
         .eq('user_id', userId)
         .order('course_id')
         .range(from, to);
@@ -309,6 +322,7 @@ export function cloudRowsToState(rows: CloudRows): AppState {
       throw new Error('В облаке найден повреждённый результат теста. Синхронизация остановлена.');
     }
     const quiz = isQuizResult(row.quiz) ? row.quiz : null;
+    const noteItems = normalizeNoteItems(row.note_items);
     const doneAt = dateToNumber(row.done_at);
     if (row.done_at !== null && row.done_at !== undefined && doneAt === undefined) {
       throw new Error('В облаке найдена некорректная дата прогресса. Синхронизация остановлена.');
@@ -321,6 +335,9 @@ export function cloudRowsToState(rows: CloudRows): AppState {
         : { doneAt: { ...(current.doneAt ?? {}), [lessonKey]: doneAt } }),
       ...(typeof row.note === 'string' && row.note.trim()
         ? { notes: { ...current.notes, [lessonKey]: row.note } }
+        : {}),
+      ...(noteItems.length > 0
+        ? { lessonNoteItems: { ...(current.lessonNoteItems ?? {}), [lessonKey]: noteItems } }
         : {}),
       ...(quiz ? { quiz: { ...(current.quiz ?? {}), [lessonKey]: quiz } } : {}),
     };
@@ -336,9 +353,11 @@ export function cloudRowsToState(rows: CloudRows): AppState {
     const current = progress[courseId] ?? emptyProgress();
     const term = normalizeTerm(row.term);
     const annotations = normalizeAnnotations(row.annotations);
+    const courseNoteItems = normalizeNoteItems(row.note_items);
     progress[courseId] = {
       ...current,
       courseNote: typeof row.note === 'string' ? row.note : '',
+      ...(courseNoteItems.length > 0 ? { courseNoteItems } : {}),
       blocks: normalizeBlocks(row.blocks),
       ...(term ? { term } : {}),
       ...(annotations.length > 0 ? { annotations } : {}),
@@ -402,6 +421,7 @@ function stateToRows(state: AppState, userId: string, remoteCourses: RawRow[]): 
       ...Object.keys(value.done),
       ...Object.keys(value.doneAt ?? {}),
       ...Object.keys(value.notes),
+      ...Object.keys(value.lessonNoteItems ?? {}),
       ...Object.keys(value.quiz ?? {}),
     ]);
     for (const lessonKey of lessonKeys) {
@@ -414,6 +434,7 @@ function stateToRows(state: AppState, userId: string, remoteCourses: RawRow[]): 
           ? new Date(value.doneAt[lessonKey]).toISOString()
           : null,
         note: value.notes[lessonKey] ?? null,
+        note_items: value.lessonNoteItems?.[lessonKey] ?? [],
         quiz: value.quiz?.[lessonKey] ?? null,
         deleted_at: null,
       });
@@ -427,11 +448,21 @@ function stateToRows(state: AppState, userId: string, remoteCourses: RawRow[]): 
     const blocks = value.blocks ?? [];
     const term = value.term ?? null;
     const annotations = value.annotations ?? [];
-    if (note === null && blocks.length === 0 && term === null && annotations.length === 0) continue;
+    const noteItems = value.courseNoteItems ?? [];
+    if (
+      note === null &&
+      noteItems.length === 0 &&
+      blocks.length === 0 &&
+      term === null &&
+      annotations.length === 0
+    ) {
+      continue;
+    }
     notes.push({
       user_id: userId,
       course_id: cloudIdByClientId.get(courseId)!,
       note,
+      note_items: noteItems,
       blocks,
       term,
       annotations,

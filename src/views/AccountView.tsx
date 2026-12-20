@@ -19,6 +19,10 @@ export function AccountView({
   syncError,
   lastSyncedAt,
   onSync,
+  aiSyncStatus,
+  aiSyncError,
+  onAiSync,
+  aiSignedIn,
   pwa,
   section = 'overview',
   returnTo,
@@ -30,6 +34,10 @@ export function AccountView({
   syncError: string | null;
   lastSyncedAt: number | null;
   onSync: () => void;
+  aiSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  aiSyncError: string | null;
+  onAiSync: () => void;
+  aiSignedIn: boolean;
   pwa: PwaState;
   section?: 'overview' | 'ai';
   returnTo?: string;
@@ -96,7 +104,14 @@ export function AccountView({
 
       {section === 'ai' ? (
         <div className="mt-6">
-          <AiProvidersSection returnTo={returnTo} action={action} />
+          <AiProvidersSection
+            returnTo={returnTo}
+            action={action}
+            syncStatus={aiSyncStatus}
+            syncError={aiSyncError}
+            onSync={onAiSync}
+            signedIn={aiSignedIn}
+          />
         </div>
       ) : !configured ? (
         <div className="mt-8">
@@ -170,8 +185,7 @@ export function AccountView({
               {syncStatus === 'syncing' ? 'Синхронизируем…' : 'Синхронизировать сейчас'}
             </button>
             <p className="mt-3 text-xs leading-relaxed text-muted">
-              Ключ AI-провайдера не синхронизируется никогда: на новом устройстве его нужно ввести
-              заново. Это следствие режима BYOK.
+              Ключи AI-провайдеров сохраняются в браузере. Если отмечено «Запомнить», они синхронизируются между устройствами вашего аккаунта. Не сохраняйте ключ на общем компьютере.
             </p>
           </section>
 
@@ -210,7 +224,7 @@ export function AccountView({
           <h2 className="font-display text-lg">AI-провайдеры</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             Один активный провайдер используется для генерации курсов, материалов уроков и
-            AI-ассистента. Ключ хранится только в этом браузере и не синхронизируется.
+            AI-ассистента. Запомненный ключ хранится в браузере и синхронизируется между устройствами вашего аккаунта.
           </p>
           <p className="mt-3 break-words text-xs text-muted">{activeAiLabel}</p>
           <a

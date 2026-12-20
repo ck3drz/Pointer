@@ -26,7 +26,15 @@ export interface AiPreferences {
 export interface LocalProviderSecret {
   provider: AiProviderId;
   apiKey: string;
+  updatedAt: string;
 }
+
+interface SecretTombstone {
+  provider: AiProviderId;
+  deletedAt: string;
+}
+
+const EPOCH = '1970-01-01T00:00:00.000Z';
 
 export interface AiPreferencesState {
   activeProvider: AiProviderId | null;
@@ -193,43 +201,81 @@ function parsePreferences(raw: string): AiPreferencesState | null {
   }
 }
 
-function readPersistentSecrets(storage: StorageLike | undefined): Map<AiProviderId, string> {
-  const result = new Map<AiProviderId, string>();
-  const raw = safeGet(storage, AI_SECRETS_KEY);
-  if (!raw) return result;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || !Array.isArray(parsed.secrets)) return result;
-    for (const item of parsed.secrets) {
-      if (!isRecord(item) || !isAiProviderId(item.provider) || typeof item.apiKey !== 'string') {
-        continue;
-      }
-      const key = item.apiKey.trim();
-      if (key) result.set(item.provider, key);
-    }
-  } catch {
-    return result;
-  }
-  return result;
+interface SecretStore {
+  records: Map<AiProviderId, LocalProviderSecret>;
+  deleted: Map<AiProviderId, string>;
 }
 
-function writePersistentSecrets(
-  storage: StorageLike | undefined,
-  secrets: Map<AiProviderId, string>,
-): void {
+function readSecretStore(storage: StorageLike | undefined): SecretStore {
+  const store: SecretStore = { records: new Map(), deleted: new Map() };
+  const raw = safeGet(storage, AI_SECRETS_KEY);
+  if (!raw) return store;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return store;
+    if (Array.isArray(parsed.secrets)) {
+      for (const item of parsed.secrets) {
+        if (!isRecord(item) || !isAiProviderId(item.provider) || typeof item.apiKey !== 'string') {
+          continue;
+        }
+        const apiKey = item.apiKey.trim();
+        if (!apiKey) continue;
+        const updatedAt =
+          typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : EPOCH;
+        store.records.set(item.provider, { provider: item.provider, apiKey, updatedAt });
+      }
+    }
+    if (Array.isArray(parsed.deleted)) {
+      for (const item of parsed.deleted) {
+        if (!isRecord(item) || !isAiProviderId(item.provider) || typeof item.deletedAt !== 'string') {
+          continue;
+        }
+        store.deleted.set(item.provider, item.deletedAt);
+      }
+    }
+  } catch {
+    return store;
+  }
+  return store;
+}
+
+function writeSecretStore(storage: StorageLike | undefined, store: SecretStore): void {
   if (!storage) return;
-  if (secrets.size === 0) {
+  if (store.records.size === 0 && store.deleted.size === 0) {
     safeRemove(storage, AI_SECRETS_KEY);
     return;
   }
   const payload = {
     version: 2,
-    secrets: Array.from(secrets.entries()).map(([provider, apiKey]) => ({
+    secrets: Array.from(store.records.values()),
+    deleted: Array.from(store.deleted.entries()).map(([provider, deletedAt]) => ({
       provider,
-      apiKey,
-    } satisfies LocalProviderSecret)),
+      deletedAt,
+    } satisfies SecretTombstone)),
   };
   safeSet(storage, AI_SECRETS_KEY, JSON.stringify(payload));
+}
+
+function readPersistentSecrets(storage: StorageLike | undefined): Map<AiProviderId, string> {
+  const result = new Map<AiProviderId, string>();
+  for (const [provider, record] of readSecretStore(storage).records) {
+    result.set(provider, record.apiKey);
+  }
+  return result;
+}
+
+function rememberPersistentSecret(
+  store: SecretStore,
+  provider: AiProviderId,
+  apiKey: string,
+  now: string,
+): void {
+  store.records.set(provider, { provider, apiKey, updatedAt: now });
+  store.deleted.delete(provider);
+}
+
+function forgetPersistentSecret(store: SecretStore, provider: AiProviderId, now: string): void {
+  if (store.records.delete(provider)) store.deleted.set(provider, now);
 }
 
 function writePreferencesState(storage: StorageLike | undefined, state: AiPreferencesState): void {
@@ -294,9 +340,9 @@ function migrateLegacyPreferences(storage: StorageLike): AiPreferencesState | nu
   if (apiKey) {
     sessionSecrets.set(provider, apiKey);
     if (remember) {
-      const secrets = readPersistentSecrets(storage);
-      secrets.set(provider, apiKey);
-      writePersistentSecrets(storage, secrets);
+      const store = readSecretStore(storage);
+      rememberPersistentSecret(store, provider, apiKey, now);
+      writeSecretStore(storage, store);
     }
   }
   return state;
@@ -367,26 +413,25 @@ export function saveAiProviderProfile(
     throw new Error(`Введите API-ключ ${preset.label}.`);
   }
 
-  const persistent = readPersistentSecrets(target);
+  const now = new Date().toISOString();
+  const secretStore = readSecretStore(target);
   const remember =
     input.remember === undefined
       ? existing
-        ? Boolean(persistent.get(input.provider))
+        ? secretStore.records.has(input.provider)
         : false
       : input.remember;
   const nextKey = typedKey || existingSecret;
 
   if (nextKey) {
     sessionSecrets.set(input.provider, nextKey);
-    if (remember) persistent.set(input.provider, nextKey);
-    else persistent.delete(input.provider);
+    if (remember) rememberPersistentSecret(secretStore, input.provider, nextKey, now);
+    else forgetPersistentSecret(secretStore, input.provider, now);
   } else {
     sessionSecrets.delete(input.provider);
-    persistent.delete(input.provider);
+    forgetPersistentSecret(secretStore, input.provider, now);
   }
-  writePersistentSecrets(target, persistent);
-
-  const now = new Date().toISOString();
+  writeSecretStore(target, secretStore);
   const configChanged =
     !existing ||
     existing.model !== model ||
@@ -443,9 +488,9 @@ export function deleteAiProviderProfile(
     migrationNotice: state.migrationNotice,
   };
   sessionSecrets.delete(provider);
-  const persistent = readPersistentSecrets(target);
-  persistent.delete(provider);
-  writePersistentSecrets(target, persistent);
+  const secretStore = readSecretStore(target);
+  forgetPersistentSecret(secretStore, provider, new Date().toISOString());
+  writeSecretStore(target, secretStore);
   writePreferencesState(target, next);
   clearLegacyAiSettings(target);
   return next;
@@ -533,4 +578,120 @@ export function getAiProviderSecret(
   storage?: StorageLike,
 ): string {
   return getSecret(provider, storage);
+}
+
+/** Сбрасывает локальные AI-настройки при входе в другой аккаунт, чтобы не смешать ключи владельцев. */
+export function resetAiSettingsForAccountSwitch(storage?: StorageLike): void {
+  const target = storage ?? browserStorage();
+  sessionSecrets.clear();
+  safeRemove(target, AI_PREFERENCES_KEY);
+  safeRemove(target, AI_SECRETS_KEY);
+  safeRemove(target, LEGACY_SETTINGS_KEY);
+  safeRemove(target, LEGACY_OPENROUTER_KEY);
+}
+
+export interface AiSecretSyncEntry {
+  provider: AiProviderId;
+  /** null — ключ удалён на одном из устройств; запись нужна, чтобы удаление не отменилось. */
+  apiKey: string | null;
+  updatedAt: string;
+}
+
+export interface AiSettingsSyncSnapshot {
+  profiles: AiPreferences[];
+  activeProvider: AiProviderId | null;
+  secrets: AiSecretSyncEntry[];
+}
+
+export function parseAiSyncSnapshot(value: unknown): AiSettingsSyncSnapshot | null {
+  if (!isRecord(value) || !Array.isArray(value.profiles)) return null;
+  const profiles: AiPreferences[] = [];
+  const seen = new Set<AiProviderId>();
+  for (const raw of value.profiles) {
+    const profile = normalizeProfile(raw);
+    if (!profile || seen.has(profile.provider)) continue;
+    seen.add(profile.provider);
+    profiles.push(profile);
+  }
+  const activeProvider =
+    isAiProviderId(value.activeProvider) &&
+    profiles.some((profile) => profile.provider === value.activeProvider)
+      ? value.activeProvider
+      : null;
+  const secrets: AiSecretSyncEntry[] = [];
+  if (Array.isArray(value.secrets)) {
+    const seenSecrets = new Set<AiProviderId>();
+    for (const raw of value.secrets) {
+      if (
+        !isRecord(raw) ||
+        !isAiProviderId(raw.provider) ||
+        seenSecrets.has(raw.provider) ||
+        (raw.apiKey !== null && typeof raw.apiKey !== 'string') ||
+        typeof raw.updatedAt !== 'string'
+      ) {
+        continue;
+      }
+      const apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '';
+      seenSecrets.add(raw.provider);
+      secrets.push({
+        provider: raw.provider,
+        apiKey: apiKey || null,
+        updatedAt: raw.updatedAt || EPOCH,
+      });
+    }
+  }
+  return { profiles, activeProvider, secrets };
+}
+
+export function exportAiSyncSnapshot(storage?: StorageLike): AiSettingsSyncSnapshot {
+  const target = storage ?? browserStorage();
+  const state = loadPreferencesState(target);
+  const store = readSecretStore(target);
+  const secrets: AiSecretSyncEntry[] = [];
+  const providers = new Set([...store.records.keys(), ...store.deleted.keys()]);
+  for (const provider of providers) {
+    const record = store.records.get(provider);
+    const deletedAt = store.deleted.get(provider);
+    if (record && (!deletedAt || record.updatedAt >= deletedAt)) {
+      secrets.push({ provider, apiKey: record.apiKey, updatedAt: record.updatedAt });
+    } else if (deletedAt) {
+      secrets.push({ provider, apiKey: null, updatedAt: deletedAt });
+    }
+  }
+  return { profiles: state.profiles, activeProvider: state.activeProvider, secrets };
+}
+
+export function applyAiSyncSnapshot(
+  snapshot: AiSettingsSyncSnapshot,
+  storage?: StorageLike,
+): void {
+  const target = storage ?? browserStorage();
+  if (!target) return;
+  const localState = loadPreferencesState(target);
+  const activeProvider =
+    snapshot.activeProvider &&
+    snapshot.profiles.some((profile) => profile.provider === snapshot.activeProvider)
+      ? snapshot.activeProvider
+      : null;
+  writePreferencesState(target, {
+    activeProvider,
+    profiles: snapshot.profiles,
+    migrationNotice: localState.migrationNotice,
+  });
+
+  const store: SecretStore = { records: new Map(), deleted: new Map() };
+  for (const entry of snapshot.secrets) {
+    if (entry.apiKey) {
+      store.records.set(entry.provider, {
+        provider: entry.provider,
+        apiKey: entry.apiKey,
+        updatedAt: entry.updatedAt,
+      });
+      sessionSecrets.set(entry.provider, entry.apiKey);
+    } else {
+      store.deleted.set(entry.provider, entry.updatedAt);
+      sessionSecrets.delete(entry.provider);
+    }
+  }
+  writeSecretStore(target, store);
 }

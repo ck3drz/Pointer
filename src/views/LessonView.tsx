@@ -16,6 +16,8 @@ import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { describeSelection, jumpToSelection } from '../lib/annotationDom';
 import { consumePendingAiSelection, type AssistantSelection } from '../lib/assistant';
+import { combinedNoteText, type NoteItem } from '../lib/notes';
+import { NoteList } from '../components/NoteList';
 import { assistantChatLessonKey, assistantChatStorageKey } from '../lib/assistantChat';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
@@ -37,6 +39,7 @@ interface LessonViewProps {
   lessonIndex: number;
   onToggleDone: (key: string, done: boolean) => void;
   onNoteChange: (key: string, note: string) => void;
+  onLessonNoteItemsChange: (key: string, items: NoteItem[]) => void;
   onAnnotationsChange: (key: string, next: TextAnnotation[]) => void;
   onQuizComplete: (key: string, result: { score: number; passed: boolean }) => void;
   onApplyLesson: (patch: LessonPatch) => void;
@@ -57,6 +60,7 @@ export function LessonView({
   lessonIndex,
   onToggleDone,
   onNoteChange,
+  onLessonNoteItemsChange,
   onQuizComplete,
   onApplyLesson,
   onboarding,
@@ -118,6 +122,8 @@ export function LessonView({
   const chatKey = assistantChatLessonKey(course.id, key);
   const done = Boolean(progress?.done[key]);
   const note = progress?.notes[key] ?? '';
+  const extraNotes = progress?.lessonNoteItems?.[key] ?? [];
+  const assistantNotes = combinedNoteText(note, extraNotes);
   const stats = courseStats(course, progress);
   const lessons = flattenCourse(course);
   const position = lessons.findIndex((item) => item.key === key);
@@ -331,7 +337,7 @@ export function LessonView({
           courseTitle={course.title}
           lesson={{ title: lesson.title, type: TYPE_LABEL[lesson.type], content: lesson.content }}
           selection={assistantSelection}
-          notes={note}
+          notes={assistantNotes}
           chatStorageKey={chatStorageKey}
           chatKey={chatKey}
           onClose={() => setAssistantOpen(false)}
@@ -443,6 +449,7 @@ export function LessonView({
               <AnnotationLayer
                 wrapperRef={proseWrapperRef}
                 lessonKey={key}
+                lessonTitle={lesson.title}
                 annotations={annotationsForLesson(progress?.annotations, key)}
                 onChange={(next) => onAnnotationsChange(key, next)}
                 onAskAi={(selection) => {
@@ -548,6 +555,13 @@ export function LessonView({
               className="mt-2 w-full resize-y rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
             />
             <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически</p>
+            <NoteList
+              items={extraNotes}
+              onChange={(next) => onLessonNoteItemsChange(key, next)}
+              label="Дополнительные заметки"
+              addLabel="Добавить ещё заметку"
+              placeholder="Ещё одна заметка к этому уроку…"
+            />
             {showNoteSaved && (
               <div
                 role="status"
