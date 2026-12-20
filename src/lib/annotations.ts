@@ -49,6 +49,29 @@ export function annotationsForLesson(list: TextAnnotation[] | undefined, lessonK
   return (list ?? []).filter((item) => item.lessonKey === lessonKey);
 }
 
+/** Диапазон внутри одного блока урока. */
+export interface TextRange {
+  blockIndex: number;
+  startOffset: number;
+  endOffset: number;
+}
+
+/** Выделения хайлайтером (type: 'highlight'), пересекающиеся с диапазоном в том же блоке. */
+export function overlappingHighlights(
+  list: readonly TextAnnotation[] | undefined,
+  lessonKey: string,
+  range: TextRange,
+): TextAnnotation[] {
+  return (list ?? []).filter(
+    (item) =>
+      item.lessonKey === lessonKey &&
+      item.type === 'highlight' &&
+      item.blockIndex === range.blockIndex &&
+      item.startOffset < range.endOffset &&
+      range.startOffset < item.endOffset,
+  );
+}
+
 /**
  * Проверяет, на месте ли фрагмент после изменения урока.
  * Совпало в исходном месте — ок. Иначе ищем текст и принимаем только однозначное совпадение.

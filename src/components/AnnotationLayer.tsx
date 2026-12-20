@@ -3,6 +3,7 @@ import {
   createAnnotation,
   MAX_NOTE_CHARS,
   MIN_SELECTION_CHARS,
+  overlappingHighlights,
   removeAnnotation,
   updateNote,
   type TextAnnotation,
@@ -33,7 +34,12 @@ export function AnnotationLayer({
   onChange: (next: TextAnnotation[]) => void;
   onAskAi: (selection: SelectionInfo) => void;
 }) {
-  const [toolbar, setToolbar] = useState<{ top: number; left: number; selection: SelectionInfo } | null>(null);
+  const [toolbar, setToolbar] = useState<{
+    top: number;
+    left: number;
+    selection: SelectionInfo;
+    highlightIds?: string[];
+  } | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [draft, setDraft] = useState('');
   const [unresolved, setUnresolved] = useState(0);
@@ -59,6 +65,9 @@ export function AnnotationLayer({
 
   // Выделение: панель действий показывается, когда выделен текст внутри одного блока урока.
   useEffect(() => {
+    function highlightIdsFor(info: SelectionInfo): string[] {
+      return overlappingHighlights(annotationsRef.current, lessonKey, info).map((item) => item.id);
+    }
     function readSelection(point?: { x: number; y: number }) {
       const root = proseRoot();
       const selection = window.getSelection();
@@ -73,10 +82,12 @@ export function AnnotationLayer({
         return;
       }
       const rect = range.getBoundingClientRect();
+      const highlightIds = highlightIdsFor(info);
       setToolbar({
         top: point ? point.y : rect.top - 44,
         left: point ? point.x : rect.left + rect.width / 2,
         selection: info,
+        ...(highlightIds.length > 0 ? { highlightIds } : {}),
       });
     }
     function onMouseUp() {
@@ -84,12 +95,41 @@ export function AnnotationLayer({
     }
     function onContextMenu(event: MouseEvent) {
       const root = proseRoot();
-      if (!root || !root.contains(event.target as Node)) return;
+      const target = event.target as Element | null;
+      if (!root || !target || !root.contains(target)) return;
+
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) return;
-      // Внутри урока своё меню, но только при выделении. Иначе оставляем меню браузера.
-      event.preventDefault();
-      readSelection({ x: event.clientX, y: event.clientY });
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        selection.rangeCount > 0 &&
+        root.contains(selection.getRangeAt(0).commonAncestorContainer)
+      ) {
+        event.preventDefault();
+        readSelection({ x: event.clientX, y: event.clientY });
+        return;
+      }
+
+      const mark = target.closest?.('mark[data-annotation-id]') as HTMLElement | null;
+      const annotation = mark
+        ? annotationsRef.current.find((item) => item.id === mark.dataset.annotationId)
+        : undefined;
+      if (annotation?.type === 'highlight') {
+        // Текст уже подсвечен: без обычного выделения показываем меню с удалением подсветки.
+        event.preventDefault();
+        setToolbar({
+          top: event.clientY,
+          left: event.clientX,
+          selection: {
+            blockIndex: annotation.blockIndex,
+            startOffset: annotation.startOffset,
+            endOffset: annotation.endOffset,
+            selectedText: annotation.selectedText,
+          },
+          highlightIds: [annotation.id],
+        });
+      }
+      // В остальных случаях без выделения оставляем меню браузера.
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -126,6 +166,15 @@ export function AnnotationLayer({
   function clearBrowserSelection() {
     window.getSelection()?.removeAllRanges();
     setToolbar(null);
+  }
+
+  function removeHighlights(ids: string[]) {
+    if (ids.length === 0) return;
+    onChange(annotations.filter((item) => !ids.includes(item.id)));
+    setPanel((current) =>
+      current?.kind === 'view' && ids.includes(current.annotation.id) ? null : current,
+    );
+    clearBrowserSelection();
   }
 
   function highlightSelection(selection: SelectionInfo) {
@@ -182,7 +231,7 @@ export function AnnotationLayer({
         <div
           role="toolbar"
           aria-label="Действия с выделенным текстом"
-          className="fixed z-50 flex -translate-x-1/2 gap-1.5 rounded-full border border-line bg-surface p-1 shadow-lg"
+          className="fixed z-50 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap justify-center gap-1.5 rounded-2xl border border-line bg-surface p-1 shadow-lg"
           style={{ top: Math.max(toolbar.top, 8), left: toolbar.left }}
         >
           <button type="button" className={btn} aria-label="Спросить AI по выделенному тексту" onClick={() => { onAskAi(toolbar.selection); clearBrowserSelection(); }}>
@@ -194,6 +243,16 @@ export function AnnotationLayer({
           <button type="button" className={btn} aria-label="Выделить цветом" onClick={() => highlightSelection(toolbar.selection)}>
             Выделить
           </button>
+          {toolbar.highlightIds && toolbar.highlightIds.length > 0 && (
+            <button
+              type="button"
+              className={btn}
+              aria-label="Убрать выделение"
+              onClick={() => removeHighlights(toolbar.highlightIds ?? [])}
+            >
+              Убрать выделение
+            </button>
+          )}
         </div>
       )}
 
@@ -233,7 +292,7 @@ export function AnnotationLayer({
               Спросить AI по выделению
             </button>
             <button type="button" className={btn} onClick={() => { onChange(removeAnnotation(annotations, panel.annotation.id)); setPanel(null); }}>
-              Удалить
+              {panel.annotation.type === 'highlight' ? 'Убрать выделение' : 'Удалить'}
             </button>
             <button type="button" className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-ink" onClick={() => setPanel(null)}>
               Закрыть
