@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Course, CourseProgress } from '../types';
 import { courseStats, flattenCourse, formatMinutes, lessonKey } from '../lib/plan';
 import { TYPE_LABEL, TYPE_STYLE } from '../lib/lessonTypes';
@@ -9,6 +9,7 @@ import { Markdown } from '../components/Markdown';
 import { LessonMaterial } from '../components/LessonMaterial';
 import { Quiz } from '../components/Quiz';
 import { ProgressRing } from '../components/Progress';
+import { LessonAssistant } from '../components/LessonAssistant';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
 import type { LessonPatch } from '../lib/lessonMaterial';
@@ -57,6 +58,8 @@ export function LessonView({
   const lesson = module?.lessons[lessonIndex];
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantSelection, setAssistantSelection] = useState('');
   if (!module || !lesson) return null;
 
   const key = lessonKey(moduleIndex, lessonIndex);
@@ -214,8 +217,28 @@ export function LessonView({
               Вернуть в работу
             </button>
           )}
+          <button
+            type="button"
+            aria-expanded={assistantOpen}
+            onMouseDown={() => setAssistantSelection(window.getSelection()?.toString().trim() ?? '')}
+            onClick={() => setAssistantOpen((value) => !value)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-muted transition hover:border-accent/40 hover:text-ink"
+          >
+            Спросить AI
+          </button>
         </div>
       </header>
+
+      {assistantOpen && (
+        <LessonAssistant
+          key={key}
+          courseTitle={course.title}
+          lesson={{ title: lesson.title, type: TYPE_LABEL[lesson.type], content: lesson.content }}
+          selectedText={assistantSelection}
+          notes={note}
+          onClose={() => setAssistantOpen(false)}
+        />
+      )}
 
       {showLessonHint && (
         <aside
