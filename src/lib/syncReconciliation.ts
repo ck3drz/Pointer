@@ -536,14 +536,22 @@ function fromEntities(entities: Map<string, SyncEntity>, localState: AppState): 
     }
   }
 
-  // lastOpenedAt — метка устройства, она не синхронизируется, но нужна сортировке
-  // курсов на этом устройстве, поэтому после слияния возвращаем её из локального состояния.
+  // Поля, которые живут только на этом устройстве (не синхронизируются), возвращаем
+  // из локального состояния: lastOpenedAt нужна сортировке курсов, annotations — выделениям.
   for (const course of courses) {
-    const lastOpenedAt = localState.progress[course.id]?.lastOpenedAt;
-    if (typeof lastOpenedAt !== 'number') continue;
+    const localProgress = localState.progress[course.id];
+    if (!localProgress) continue;
+    const extras: Partial<CourseProgress> = {};
+    if (typeof localProgress.lastOpenedAt === 'number') {
+      extras.lastOpenedAt = localProgress.lastOpenedAt;
+    }
+    if (localProgress.annotations && localProgress.annotations.length > 0) {
+      extras.annotations = localProgress.annotations;
+    }
+    if (Object.keys(extras).length === 0) continue;
     progress[course.id] = {
       ...(progress[course.id] ?? emptyProgress()),
-      lastOpenedAt,
+      ...extras,
     };
   }
 
