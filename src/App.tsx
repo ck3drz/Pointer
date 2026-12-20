@@ -31,6 +31,7 @@ import { MobileNav } from './components/MobileNav';
 import { Footer } from './components/Footer';
 import { AboutView } from './views/AboutView';
 import { LandingView } from './views/LandingView';
+import { LibraryEmptyView } from './components/LibraryEmptyView';
 import { OnboardingStartView } from './components/OnboardingStartView';
 import { DashboardView } from './views/DashboardView';
 import { ScheduleView } from './views/ScheduleView';
@@ -289,6 +290,12 @@ export default function App() {
     openDemo();
   }
 
+  function handleResetDemo() {
+    const confirmed = window.confirm('Сбросить прогресс и изменения демо-курса?');
+    if (!confirmed) return;
+    setDemo(emptyDemoState());
+  }
+
   function mostRecentCourse(): Course | undefined {
     return [...state.courses].sort((a, b) => {
       const aAt = state.progress[a.id]?.lastOpenedAt ?? a.createdAt;
@@ -331,9 +338,7 @@ export default function App() {
 
   function handleSkipOnboarding() {
     setOnboarding((prev) => skipOnboarding(prev));
-    setOnboardingNotice(
-      'Обучение пропущено. Его можно открыть позже в разделе «Помощь».',
-    );
+    setOnboardingNotice(null);
   }
 
   function handleDownloadBackup() {
@@ -708,6 +713,40 @@ export default function App() {
                 </button>
               </div>
             )}
+            {route.name === 'library' &&
+              onboarding.status === 'skipped' &&
+              !onboarding.skipNoticeDismissed && (
+                <div
+                  role="status"
+                  className="mx-auto mt-4 flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium leading-relaxed">Обучение пропущено</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                      Его можно открыть позже в разделе «Помощь».
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRestartOnboarding}
+                      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-accent/40 bg-surface px-3.5 py-2 text-xs font-medium text-accent transition hover:bg-accent-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    >
+                      Открыть обучение
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOnboarding((prev) => dismissOnboardingHint(prev, 'skipNoticeDismissed'))
+                      }
+                      aria-label="Закрыть уведомление об обучении"
+                      className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-xs text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    >
+                      Закрыть
+                    </button>
+                  </div>
+                </div>
+              )}
         {route.name === 'library' &&
           (state.courses.length === 0 ? (
             showStartView ? (
@@ -718,7 +757,7 @@ export default function App() {
                 onSkip={handleSkipOnboarding}
               />
             ) : (
-              <LandingView onOpenDemo={handleOpenDemo} hasCourses={state.courses.length > 0} />
+              <LibraryEmptyView onOpenDemo={handleOpenDemo} />
             )
           ) : (
             <>
@@ -824,6 +863,7 @@ export default function App() {
               onDismissNoteConfirmation={handleDismissNoteConfirmation}
               showImportResult={importResultId === activeCourse.id}
               onDismissImportResult={() => setImportResultId(null)}
+              onResetDemo={handleResetDemo}
             />
           ) : (
             <NotFoundView message="Курс не найден — возможно, он был удалён из этой библиотеки." />
@@ -855,6 +895,7 @@ export default function App() {
               onDismissLessonHint={handleDismissLessonHint}
               onDismissNoteHint={handleDismissNoteHint}
               onDismissNoteConfirmation={handleDismissNoteConfirmation}
+              onResetDemo={handleResetDemo}
             />
           ) : (
             <NotFoundView message="Урок не найден — возможно, курс изменился или был удалён." />

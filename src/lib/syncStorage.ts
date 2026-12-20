@@ -5,6 +5,7 @@ const FIRST_ACCOUNT_KEY = 'pointer/sync/first-account';
 const ACCOUNT_STATE_PREFIX = 'pointer/state/v1/account/';
 const BASE_STATE_PREFIX = 'pointer/sync/base/';
 const LAST_SYNCED_PREFIX = 'pointer/sync/last/';
+const ANNOTATIONS_V1_PREFIX = 'pointer/sync/annotations-v1/';
 
 function browserStorage(): StorageLike | undefined {
   return typeof window === 'undefined' ? undefined : window.localStorage;
@@ -118,6 +119,34 @@ export function loadLastSyncedAt(
   if (raw === null) return null;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function annotationsBaselineKey(userId: string): string {
+  return `${ANNOTATIONS_V1_PREFIX}${encodeURIComponent(userId)}`;
+}
+
+/**
+ * В старых снимках синхронизации аннотации не участвовали в облаке, но могли
+ * сохраниться в базе сравнения. Пока маркер не стоит, такие аннотации считаются
+ * новыми локальными изменениями, а не удалёнными в облаке.
+ */
+export function annotationsBaselineSynced(
+  userId: string,
+  storage = browserStorage(),
+): boolean {
+  return storage ? storage.getItem(annotationsBaselineKey(userId)) === '1' : false;
+}
+
+export function markAnnotationsBaselineSynced(
+  userId: string,
+  storage = browserStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(annotationsBaselineKey(userId), '1');
+  } catch {
+    // Маркер миграции не должен мешать сохранению основных данных.
+  }
 }
 
 export function saveLastSyncedAt(

@@ -73,7 +73,7 @@ function SideLink({
   );
 }
 
-function CourseOutline({
+export function CourseOutline({
   course,
   progress,
   current,
@@ -85,7 +85,14 @@ function CourseOutline({
   const currentRef = useRef<HTMLAnchorElement | null>(null);
   const currentModule = current?.moduleIndex;
   const currentLesson = current?.lessonIndex;
-  const [closedModules, setClosedModules] = useState<Record<number, boolean>>({});
+  const [closedModules, setClosedModules] = useState<Record<number, boolean>>(() => {
+    if (currentModule === undefined) return {};
+    const initial: Record<number, boolean> = {};
+    course.modules.forEach((_, index) => {
+      if (index !== currentModule) initial[index] = true;
+    });
+    return initial;
+  });
 
   useEffect(() => {
     if (currentModule === undefined) return;
@@ -100,8 +107,53 @@ function CourseOutline({
     setClosedModules((prev) => ({ ...prev, [moduleIndex]: !prev[moduleIndex] }));
   }
 
+  function showAllModules() {
+    setClosedModules({});
+  }
+
+  function showCurrentModuleOnly() {
+    if (currentModule === undefined) return;
+    const next: Record<number, boolean> = {};
+    course.modules.forEach((_, index) => {
+      if (index !== currentModule) next[index] = true;
+    });
+    setClosedModules(next);
+  }
+
+  const onlyCurrentOpen =
+    currentModule !== undefined &&
+    course.modules.every((_, index) =>
+      index === currentModule ? !closedModules[index] : Boolean(closedModules[index]),
+    );
+
   return (
     <nav aria-label="Оглавление курса" className="mt-3">
+      {currentModule !== undefined && (
+        <div className="mb-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={showAllModules}
+            aria-pressed={!onlyCurrentOpen}
+            className={[
+              'inline-flex min-h-9 items-center rounded-lg px-2 py-1 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+              !onlyCurrentOpen ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-paper hover:text-ink',
+            ].join(' ')}
+          >
+            Все модули
+          </button>
+          <button
+            type="button"
+            onClick={showCurrentModuleOnly}
+            aria-pressed={onlyCurrentOpen}
+            className={[
+              'inline-flex min-h-9 items-center rounded-lg px-2 py-1 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+              onlyCurrentOpen ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-paper hover:text-ink',
+            ].join(' ')}
+          >
+            Текущий модуль
+          </button>
+        </div>
+      )}
       <ol className="space-y-4">
         {course.modules.map((module, moduleIndex) => {
           const stats = moduleStats(course, moduleIndex, progress);
@@ -112,7 +164,7 @@ function CourseOutline({
                 type="button"
                 onClick={() => toggleModule(moduleIndex)}
                 aria-expanded={!closed}
-                className="flex w-full items-baseline justify-between gap-2 rounded-md px-1 py-1 text-left text-sm transition-colors hover:bg-paper"
+                className="flex min-h-11 w-full items-baseline justify-between gap-2 rounded-md px-1 py-1 text-left text-sm transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               >
                 <span className="min-w-0 font-medium text-ink">
                   <span className="mr-1.5 text-xs tabular-nums text-subtle">
@@ -137,22 +189,29 @@ function CourseOutline({
                           href={lessonHref(course.id, moduleIndex, lessonIndex)}
                           aria-current={active ? 'step' : undefined}
                           className={[
-                            'flex min-h-10 items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] leading-snug transition-shadow',
+                            'flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] leading-snug transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
                             TYPE_TINT[lesson.type],
                             active
-                              ? 'font-medium text-ink ring-1 ring-accent'
+                              ? 'bg-accent-soft font-medium text-ink ring-1 ring-accent'
                               : done
                                 ? 'text-muted hover:ring-1 hover:ring-line'
                                 : 'text-ink hover:ring-1 hover:ring-line',
                           ].join(' ')}
                         >
                           <span
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                              done ? 'border-accent bg-accent text-on-accent' : 'border-subtle'
-                            }`}
+                            className={[
+                              'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[9px] tabular-nums leading-none',
+                              done
+                                ? 'border-accent bg-accent text-on-accent'
+                                : 'border-subtle text-subtle',
+                            ].join(' ')}
                             aria-hidden="true"
                           >
-                            {done && <CheckIcon className="h-2.5 w-2.5" />}
+                            {done ? (
+                              <CheckIcon className="h-2.5 w-2.5" />
+                            ) : (
+                              `${moduleIndex + 1}.${lessonIndex + 1}`
+                            )}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="wrap-anywhere block">{lesson.title}</span>
@@ -160,7 +219,13 @@ function CourseOutline({
                               {TYPE_LABEL[lesson.type]} · {lesson.estimated_minutes} мин
                             </span>
                           </span>
-                          <span className="sr-only">{done ? 'выполнено' : 'не выполнено'}</span>
+                          <span
+                            className={`shrink-0 text-[10px] ${
+                              active ? 'font-medium text-accent' : done ? 'text-subtle' : 'text-muted'
+                            }`}
+                          >
+                            {active ? 'Сейчас' : done ? 'Пройдено' : 'Не пройдено'}
+                          </span>
                         </a>
                       </li>
                     );
@@ -290,11 +355,7 @@ export function CourseSidebar({
           {course && <CourseOutline course={course} progress={progress} current={current} />}
         </div>
 
-        <p className="mt-8 text-[11px] leading-relaxed text-muted">
-          Прогресс, заметки и блоки хранятся в этом браузере.
-        </p>
-
-        <div className="mt-4 border-t border-line pt-4">
+        <div className="mt-8 border-t border-line pt-4">
           <CloudStatus
             user={user}
             authEnabled={authEnabled}

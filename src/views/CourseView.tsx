@@ -47,6 +47,7 @@ interface CourseViewProps {
   onDismissNoteConfirmation: () => void;
   showImportResult?: boolean;
   onDismissImportResult?: () => void;
+  onResetDemo?: () => void;
 }
 
 export function CourseView({
@@ -63,6 +64,7 @@ export function CourseView({
   onDismissNoteConfirmation,
   showImportResult = false,
   onDismissImportResult,
+  onResetDemo,
 }: CourseViewProps) {
   const stats = courseStats(course, progress);
   const next = nextLesson(course, progress);
@@ -114,7 +116,7 @@ export function CourseView({
 
       {isDemo && (
         <div className="mt-5 max-w-2xl">
-          <DemoNotice />
+          <DemoNotice onReset={onResetDemo} />
         </div>
       )}
 
@@ -438,11 +440,6 @@ export function CourseView({
                 <DownloadIcon className="h-3.5 w-3.5 text-muted" />
               </button>
             </div>
-            <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-              <ClockIcon className="mt-0.5 h-3 w-3 shrink-0" />
-              Заметки и блоки сохраняются локально и синхронизируются при входе в аккаунт.
-              Прогресс также включён в экспорт Markdown.
-            </p>
           </div>
         </aside>
       </div>

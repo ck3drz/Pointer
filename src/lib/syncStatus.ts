@@ -90,8 +90,7 @@ export function resolveCloudIndicator(input: CloudIndicatorInput): CloudIndicato
     return {
       kind: 'guest',
       label: 'Только на этом устройстве',
-      accessibleLabel:
-        'Статус синхронизации: данные только на этом устройстве. Войдите, чтобы синхронизировать их между устройствами',
+      accessibleLabel: 'Статус синхронизации: только на этом устройстве',
       lastSyncText,
     };
   }
@@ -99,9 +98,9 @@ export function resolveCloudIndicator(input: CloudIndicatorInput): CloudIndicato
   if (status === 'error') {
     return {
       kind: 'error',
-      label: 'Не удалось синхронизировать изменения',
+      label: 'Ошибка синхронизации',
       accessibleLabel:
-        'Статус синхронизации: не удалось синхронизировать изменения. Изменения сохранены локально',
+        'Статус синхронизации: ошибка синхронизации. Изменения сохранены локально',
       lastSyncText,
     };
   }

@@ -150,7 +150,7 @@ export function NotesDrawer({
               placeholder="Общие мысли, вопросы, что перечитать, куда вернуться…"
               className="mt-2 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
             />
-            <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически в этом браузере.</p>
+            <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически</p>
             {showNoteSaved && (
               <div
                 role="status"
@@ -172,10 +172,6 @@ export function NotesDrawer({
                     </button>
                   )}
                 </div>
-                <p className="mt-0.5 text-muted">
-                  Она будет доступна вместе с курсом на этом устройстве и синхронизируется после
-                  входа в аккаунт.
-                </p>
               </div>
             )}
           </section>

@@ -26,6 +26,7 @@ export interface OnboardingState {
   noteHintDismissed?: boolean;
   syncHintDismissed?: boolean;
   noteConfirmationDismissed?: boolean;
+  skipNoticeDismissed?: boolean;
 }
 
 export const CHECKLIST_STEPS = [
@@ -118,6 +119,7 @@ function normalizeOnboarding(value: unknown): OnboardingState {
   if (value.noteHintDismissed === true) state.noteHintDismissed = true;
   if (value.syncHintDismissed === true) state.syncHintDismissed = true;
   if (value.noteConfirmationDismissed === true) state.noteConfirmationDismissed = true;
+  if (value.skipNoticeDismissed === true) state.skipNoticeDismissed = true;
   return state;
 }
 
@@ -185,7 +187,8 @@ export function dismissOnboardingHint(
     | 'lessonHintDismissed'
     | 'noteHintDismissed'
     | 'syncHintDismissed'
-    | 'noteConfirmationDismissed',
+    | 'noteConfirmationDismissed'
+    | 'skipNoticeDismissed',
 ): OnboardingState {
   if (state[hint]) return state;
   return { ...state, [hint]: true };

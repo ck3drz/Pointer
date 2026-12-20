@@ -15,7 +15,7 @@ type Panel =
   | { kind: 'view'; annotation: TextAnnotation };
 
 const btn =
-  'rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink shadow-sm transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+  'inline-flex min-h-11 items-center justify-center rounded-full border border-line bg-surface px-3 py-2 text-xs text-ink shadow-sm transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
 /**
  * Выделение фрагментов урока: панель действий над выделением, заметки и подсветка.
@@ -168,6 +168,11 @@ export function AnnotationLayer({
     setToolbar(null);
   }
 
+  function copySelection(selection: SelectionInfo) {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(selection.selectedText).catch(() => {});
+  }
+
   function removeHighlights(ids: string[]) {
     if (ids.length === 0) return;
     onChange(annotations.filter((item) => !ids.includes(item.id)));
@@ -238,10 +243,21 @@ export function AnnotationLayer({
             Спросить AI
           </button>
           <button type="button" className={btn} aria-label="Добавить заметку к выделенному тексту" onClick={() => openNote(toolbar.selection)}>
-            Заметка
+            Добавить заметку
           </button>
           <button type="button" className={btn} aria-label="Выделить цветом" onClick={() => highlightSelection(toolbar.selection)}>
-            Выделить
+            Выделить цветом
+          </button>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Копировать выделенный текст"
+            onClick={() => {
+              copySelection(toolbar.selection);
+              clearBrowserSelection();
+            }}
+          >
+            Копировать
           </button>
           {toolbar.highlightIds && toolbar.highlightIds.length > 0 && (
             <button

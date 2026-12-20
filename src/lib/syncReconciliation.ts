@@ -6,6 +6,7 @@ import type {
   CustomBlock,
   QuizResult,
 } from '../types';
+import type { TextAnnotation } from './annotations';
 import { emptyProgress } from './store';
 
 type SyncEntity =
@@ -42,6 +43,7 @@ interface CourseNoteEntry {
   note: string | null;
   blocks: CustomBlock[];
   term: CourseTerm | null;
+  annotations: TextAnnotation[];
 }
 
 export interface SyncConflict {
@@ -126,13 +128,14 @@ function toEntities(state: AppState): Map<string, SyncEntity> {
     const note = progress.courseNote?.trim() ? progress.courseNote : null;
     const blocks = progress.blocks ?? [];
     const term = progress.term ?? null;
-    if (note !== null || blocks.length > 0 || term !== null) {
+    const annotations = progress.annotations ?? [];
+    if (note !== null || blocks.length > 0 || term !== null || annotations.length > 0) {
       const key = entityKey('courseNote', courseId);
       entities.set(key, {
         kind: 'courseNote',
         key,
         courseId,
-        value: { note, blocks, term },
+        value: { note, blocks, term, annotations },
       });
     }
   }
@@ -329,7 +332,31 @@ function mergeCourseNote(
     if (block) blocks.push(block);
   }
 
-  return { note, blocks, term };
+  const baseAnnotations = new Map((base?.annotations ?? []).map((item) => [item.id, item]));
+  const localAnnotations = new Map((local?.annotations ?? []).map((item) => [item.id, item]));
+  const remoteAnnotations = new Map((remote?.annotations ?? []).map((item) => [item.id, item]));
+  const annotations: TextAnnotation[] = [];
+
+  for (const id of new Set([
+    ...baseAnnotations.keys(),
+    ...localAnnotations.keys(),
+    ...remoteAnnotations.keys(),
+  ])) {
+    const annotationEntity = { ...entity, key: `${entity.key}:annotation:${id}` };
+    const annotation = mergeValue(
+      annotationEntity,
+      'annotation',
+      baseAnnotations.get(id) ?? null,
+      localAnnotations.get(id) ?? null,
+      remoteAnnotations.get(id) ?? null,
+      resolutions,
+      conflicts,
+      defaultSide,
+    );
+    if (annotation) annotations.push(annotation);
+  }
+
+  return { note, blocks, term, annotations };
 }
 
 function courseBundleChanged(
@@ -468,7 +495,12 @@ export function reconcileAppState(
         conflicts,
         defaultSide,
       );
-      if (value.note !== null || value.blocks.length > 0 || value.term !== null) {
+      if (
+        value.note !== null ||
+        value.blocks.length > 0 ||
+        value.term !== null ||
+        value.annotations.length > 0
+      ) {
         merged.set(key, { ...entity, value });
       }
       continue;
@@ -530,6 +562,7 @@ function fromEntities(entities: Map<string, SyncEntity>, localState: AppState): 
         courseNote: entity.value.note ?? '',
         blocks: entity.value.blocks,
         ...(entity.value.term ? { term: entity.value.term } : {}),
+        ...(entity.value.annotations.length > 0 ? { annotations: entity.value.annotations } : {}),
       };
     } else {
       schedule[`${entity.courseId}::${entity.lessonKey}`] = entity.value;
@@ -537,16 +570,13 @@ function fromEntities(entities: Map<string, SyncEntity>, localState: AppState): 
   }
 
   // Поля, которые живут только на этом устройстве (не синхронизируются), возвращаем
-  // из локального состояния: lastOpenedAt нужна сортировке курсов, annotations — выделениям.
+  // из локального состояния: lastOpenedAt нужна сортировке курсов.
   for (const course of courses) {
     const localProgress = localState.progress[course.id];
     if (!localProgress) continue;
     const extras: Partial<CourseProgress> = {};
     if (typeof localProgress.lastOpenedAt === 'number') {
       extras.lastOpenedAt = localProgress.lastOpenedAt;
-    }
-    if (localProgress.annotations && localProgress.annotations.length > 0) {
-      extras.annotations = localProgress.annotations;
     }
     if (Object.keys(extras).length === 0) continue;
     progress[course.id] = {

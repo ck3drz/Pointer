@@ -10,14 +10,14 @@ test('гостевой индикатор честно показывает ло
 
   const cloud = page.getByRole('button', { name: /Статус синхронизации/ });
   await expect(cloud).toHaveAttribute('aria-expanded', 'false');
-  await expect(cloud).toHaveAttribute('aria-label', /данные только на этом устройстве/);
+  await expect(cloud).toHaveAttribute('aria-label', /Статус синхронизации: только на этом устройстве/);
 
   await cloud.click();
   const guestBox = await cloud.boundingBox();
   const panel = page.getByRole('dialog', { name: 'Статус синхронизации' });
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('Только на этом устройстве');
-  await expect(panel).toContainText('Сейчас данные сохраняются только на этом устройстве');
+  await expect(panel).toContainText('Гостевой режим');
+  await expect(panel).toContainText('Курс, прогресс и заметки сохраняются в этом браузере');
   await expect(panel.getByRole('link', { name: 'Войти' })).toBeVisible();
 
   await page.getByRole('heading', { name: 'Как начнём?' }).click();
@@ -31,15 +31,15 @@ test('гостевой индикатор честно показывает ло
   expect(offlineBox?.width).toBe(guestBox?.width);
   await cloud.click();
   await expect(panel).toContainText('Офлайн-режим');
-  await expect(panel).toContainText('Сейчас нет подключения к сети');
-  await expect(panel).toContainText('не потеряются');
+  await expect(panel).toContainText('Локальные изменения не потеряются');
+  await expect(panel).toContainText('когда соединение восстановится');
 
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(cloud).toBeFocused();
 
   await context.setOffline(false);
-  await expect(cloud).toHaveAttribute('aria-label', /данные только на этом устройстве/);
+  await expect(cloud).toHaveAttribute('aria-label', /Статус синхронизации: только на этом устройстве/);
 });
 
 test('меню «Добавить курс» открывает импорт, AI и демо с клавиатуры и на мобильном', async ({
@@ -219,12 +219,12 @@ test('вошедший пользователь видит синхрониза�
   await expect(page.getByRole('heading', { name: course.title })).toBeVisible();
   await expect(cloud).toHaveAttribute(
     'aria-label',
-    /не удалось синхронизировать изменения/i,
+    /ошибка синхронизации/i,
     { timeout: 10_000 },
   );
 
   await cloud.click();
-  await expect(panel).toContainText('Не удалось синхронизировать изменения');
+  await expect(panel).toContainText('Ошибка синхронизации');
   await expect(panel).toContainText('Изменения сохранены локально');
   await expect(panel).not.toContainText('Supabase');
   const retry = panel.getByRole('button', { name: 'Повторить' });
@@ -283,7 +283,7 @@ test('на узком экране индикатор облака доступ�
   await expect(cloud).toBeVisible();
   await cloud.click();
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('Только на этом устройстве');
+  await expect(panel).toContainText('Гостевой режим');
   panelBox = await panel.boundingBox();
   expect(panelBox).not.toBeNull();
   expect(panelBox!.x).toBeGreaterThanOrEqual(0);

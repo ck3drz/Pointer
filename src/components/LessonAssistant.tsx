@@ -97,6 +97,7 @@ export function LessonAssistant({
   const online = useOnline();
   const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
   const [includeNotes, setIncludeNotes] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>(() => loadChatEntries(chatStorageKey, chatKey));
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -288,17 +289,46 @@ export function LessonAssistant({
       {hasKey && (
         <div className="shrink-0 border-t border-line px-3 py-3">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-            <span>AI видит: {sent.join(', ')}</span>
-            <label className="flex items-center gap-1">
-              <input type="checkbox" checked={includeNotes} onChange={(event) => setIncludeNotes(event.target.checked)} />
-              заметки
-            </label>
+            <span>
+              {hasSelection
+                ? 'AI видит текущий урок и выделенный фрагмент.'
+                : 'AI видит текущий урок.'}
+            </span>
+            <button
+              type="button"
+              aria-expanded={contextOpen}
+              onClick={() => setContextOpen((value) => !value)}
+              className="text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Изменить контекст
+            </button>
             {entries.length > 0 && (
               <button type="button" onClick={clearHistory} className="text-accent hover:underline">
                 Очистить историю
               </button>
             )}
           </div>
+          {contextOpen && (
+            <div className="mb-2 space-y-1.5 rounded-lg border border-line bg-paper px-2.5 py-2 text-[11px] text-muted">
+              <p>AI видит: {sent.join(', ')}.</p>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={includeNotes}
+                  onChange={(event) => setIncludeNotes(event.target.checked)}
+                />
+                добавить мои заметки к уроку
+              </label>
+              {hasSelection && (
+                <button type="button" onClick={onClearSelection} className="text-accent hover:underline">
+                  убрать выделенный фрагмент
+                </button>
+              )}
+              <p className="text-[10px] leading-relaxed">
+                Курс целиком не отправляется — только текущий урок и то, что выбрано выше.
+              </p>
+            </div>
+          )}
           {selection && selection.selectedText.trim() && (
             <SelectionQuote
               selection={selection}

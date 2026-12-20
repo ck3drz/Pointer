@@ -3,8 +3,10 @@ import type { StorageLike } from './store';
 import { createCourse, loadState, saveState, STORAGE_KEY } from './store';
 import {
   accountStateKey,
+  annotationsBaselineSynced,
   loadAccountState,
   loadLastSyncedAt,
+  markAnnotationsBaselineSynced,
   saveLastSyncedAt,
 } from './syncStorage';
 import { demoBlueprint } from '../data/demo';
@@ -66,6 +68,16 @@ describe('syncStorage', () => {
     expect(loadLastSyncedAt('account-a', storage)).toBe(1_700_000_000_000);
     expect(loadLastSyncedAt('account-b', storage)).toBe(1_700_000_100_000);
     expect(loadLastSyncedAt('account-c', storage)).toBeNull();
+  });
+
+  it('хранит маркер миграции аннотаций отдельно для каждого аккаунта', () => {
+    const storage = memoryStorage();
+    expect(annotationsBaselineSynced('account-a', storage)).toBe(false);
+
+    markAnnotationsBaselineSynced('account-a', storage);
+
+    expect(annotationsBaselineSynced('account-a', storage)).toBe(true);
+    expect(annotationsBaselineSynced('account-b', storage)).toBe(false);
   });
 
   it('не падает из-за испорченного времени синхронизации', () => {

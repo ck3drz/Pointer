@@ -8,7 +8,7 @@ import { Logo } from './Logo';
 
 function linkClass(active: boolean): string {
   return [
-    'inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-sm transition-colors',
+    'inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
     active ? 'text-ink' : 'text-muted hover:text-ink',
   ].join(' ');
 }
