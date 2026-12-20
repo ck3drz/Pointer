@@ -86,17 +86,18 @@ export function LessonAssistant({
   }
 
   return (
-    <section aria-label="AI-ассистент" className="mt-6 rounded-xl border border-line bg-surface p-5 text-sm">
+    <aside aria-label="AI-ассистент" className="fixed bottom-0 right-0 top-11 z-40 flex w-full flex-col border-l border-line bg-surface p-5 text-sm sm:w-96">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-muted">Вы спрашиваете по уроку</p>
           <p className="mt-0.5 font-medium text-ink">«{lesson.title}»</p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-xs text-muted hover:text-ink">
-          Закрыть
+        <button type="button" onClick={onClose} aria-label="Свернуть панель AI-ассистента" className="rounded-lg px-2 py-1 text-xs text-muted hover:text-ink">
+          Свернуть
         </button>
       </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto p-5">
       {!hasKey ? (
         <div className="mt-4 rounded-lg bg-accent-soft p-4">
           <p className="font-medium text-ink">Подключите своего AI-провайдера</p>
@@ -204,6 +205,7 @@ export function LessonAssistant({
           )}
         </>
       )}
-    </section>
+      </div>
+    </aside>
   );
 }
