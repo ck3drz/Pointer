@@ -35,6 +35,22 @@ export interface AssistantContext {
 
 export const MAX_LESSON_CHARS = 6000;
 const MAX_SELECTION_CHARS = 2000;
+export const QUOTE_PREVIEW_CHARS = 160;
+
+/** Выделенный фрагмент урока в чате: текст и необязательный якорь в DOM урока. */
+export interface AssistantSelection {
+  selectedText: string;
+  blockIndex?: number;
+  startOffset?: number;
+  endOffset?: number;
+}
+
+/** Однострочное превью цитаты: пробелы и переносы схлопываются, длинный текст обрезается. */
+export function quotePreview(text: string, limit: number = QUOTE_PREVIEW_CHARS): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= limit) return flat;
+  return `${flat.slice(0, limit).trimEnd()}…`;
+}
 
 const BASE_RULES =
   'Ты — учебный ассистент курса. Отвечай по-русски, опираясь на материал урока. ' +

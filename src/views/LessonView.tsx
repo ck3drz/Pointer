@@ -13,6 +13,8 @@ import { LessonAssistant } from '../components/LessonAssistant';
 import { AnnotationLayer } from '../components/AnnotationLayer';
 import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
+import { describeSelection, jumpToSelection } from '../lib/annotationDom';
+import type { AssistantSelection } from '../lib/assistant';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
 import type { LessonPatch } from '../lib/lessonMaterial';
@@ -70,7 +72,10 @@ export function LessonView({
     window.addEventListener('assistant:toggle', toggle);
     return () => window.removeEventListener('assistant:toggle', toggle);
   }, []);
-  const [assistantSelection, setAssistantSelection] = useState('');
+  const [assistantSelection, setAssistantSelection] = useState<AssistantSelection | null>(null);
+  useEffect(() => {
+    setAssistantSelection(null);
+  }, [moduleIndex, lessonIndex]);
   if (!module || !lesson) return null;
 
   const key = lessonKey(moduleIndex, lessonIndex);
@@ -117,6 +122,26 @@ export function LessonView({
   function runPrimary() {
     if (!done) onToggleDone(key, true);
     window.location.hash = (nextHref ?? backHref).replace(/^#?/, '#');
+  }
+
+  function readWindowSelection(): AssistantSelection | null {
+    const browserSelection = window.getSelection();
+    const text = browserSelection?.toString().trim() ?? '';
+    if (!text) return null;
+    const root = proseWrapperRef.current?.querySelector<HTMLElement>('.course-prose');
+    if (root && browserSelection && browserSelection.rangeCount > 0) {
+      const info = describeSelection(root, browserSelection.getRangeAt(0));
+      if (info) return info;
+    }
+    return { selectedText: text };
+  }
+
+  function jumpToProseSelection(selection: AssistantSelection) {
+    const root = proseWrapperRef.current?.querySelector<HTMLElement>('.course-prose');
+    if (!root) return;
+    jumpToSelection(root, selection);
+    const isNarrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
+    if (isNarrow) setAssistantOpen(false);
   }
 
   useEffect(() => {
@@ -231,7 +256,7 @@ export function LessonView({
           <button
             type="button"
             aria-expanded={assistantOpen}
-            onMouseDown={() => setAssistantSelection(window.getSelection()?.toString().trim() ?? '')}
+            onMouseDown={() => setAssistantSelection(readWindowSelection())}
             onClick={() => setAssistantOpen((value) => !value)}
             className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-muted transition hover:border-accent/40 hover:text-ink"
           >
@@ -256,9 +281,11 @@ export function LessonView({
           key={key}
           courseTitle={course.title}
           lesson={{ title: lesson.title, type: TYPE_LABEL[lesson.type], content: lesson.content }}
-          selectedText={assistantSelection}
+          selection={assistantSelection}
           notes={note}
           onClose={() => setAssistantOpen(false)}
+          onClearSelection={() => setAssistantSelection(null)}
+          onJumpToSelection={jumpToProseSelection}
         />
       )}
 
@@ -341,8 +368,8 @@ export function LessonView({
                 lessonKey={key}
                 annotations={annotationsForLesson(progress?.annotations, key)}
                 onChange={(next) => onAnnotationsChange(key, next)}
-                onAskAi={(text) => {
-                  setAssistantSelection(text);
+                onAskAi={(selection) => {
+                  setAssistantSelection(selection);
                   setAssistantOpen(true);
                 }}
               />

@@ -5,6 +5,7 @@ import {
   classifyAssistantError,
   describeSentContext,
   MAX_LESSON_CHARS,
+  quotePreview,
   type AssistantContext,
 } from './assistant';
 
@@ -76,5 +77,19 @@ describe('classifyAssistantError', () => {
     expect(classifyAssistantError(new Error('TypeError: stack'), true)).toBe(
       'Не удалось получить корректный ответ. Попробуйте ещё раз или сократите контекст.',
     );
+  });
+});
+
+describe('quotePreview', () => {
+  it('схлопывает пробелы и переносы в одну строку', () => {
+    expect(quotePreview('  Привет,\n\n  мир  ')).toBe('Привет, мир');
+  });
+
+  it('короткий текст оставляет как есть', () => {
+    expect(quotePreview('Цикл for')).toBe('Цикл for');
+  });
+
+  it('обрезает длинный текст и ставит многоточие', () => {
+    expect(quotePreview('а'.repeat(200), 20)).toBe(`${'а'.repeat(20)}…`);
   });
 });
