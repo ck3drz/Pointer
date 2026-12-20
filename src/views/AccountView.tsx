@@ -5,6 +5,9 @@ import { AuthSetupCard } from '../components/AuthSetupCard';
 import { ArrowLeftIcon, ArrowRightIcon } from '../components/Icons';
 import { InstallCard } from '../components/InstallCard';
 import { PasswordCard } from '../components/PasswordCard';
+import { AiProvidersSection } from '../components/AiProvidersSection';
+import { getActiveAiConfig } from '../lib/aiSettings';
+import { getAiProvider } from '../lib/aiProviders';
 import type { CloudSyncStatus } from '../lib/useCloudSync';
 import type { PwaState } from '../lib/usePwaUpdate';
 import { detectStandalone } from '../lib/pwa';
@@ -17,6 +20,9 @@ export function AccountView({
   lastSyncedAt,
   onSync,
   pwa,
+  section = 'overview',
+  returnTo,
+  action,
 }: {
   user: AuthUser | null;
   configured: boolean;
@@ -25,9 +31,17 @@ export function AccountView({
   lastSyncedAt: number | null;
   onSync: () => void;
   pwa: PwaState;
+  section?: 'overview' | 'ai';
+  returnTo?: string;
+  action?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activeAi = getActiveAiConfig();
+  const activeAiLabel =
+    activeAi.connected && activeAi.provider
+      ? `${getAiProvider(activeAi.provider).label} · ${activeAi.model}`
+      : 'AI-провайдер не подключён';
 
   async function handleSignOut() {
     setBusy(true);
@@ -53,7 +67,38 @@ export function AccountView({
 
       <h1 className="mt-4 font-display text-4xl tracking-tight sm:text-5xl">Аккаунт</h1>
 
-      {!configured ? (
+      <nav aria-label="Разделы аккаунта" className="mt-5 flex flex-wrap gap-2 border-b border-line pb-3">
+        <a
+          href="#/account"
+          aria-current={section === 'overview' ? 'page' : undefined}
+          className={[
+            'inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+            section === 'overview'
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-muted hover:bg-paper hover:text-ink',
+          ].join(' ')}
+        >
+          Профиль и синхронизация
+        </a>
+        <a
+          href="#/account/ai"
+          aria-current={section === 'ai' ? 'page' : undefined}
+          className={[
+            'inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+            section === 'ai'
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-muted hover:bg-paper hover:text-ink',
+          ].join(' ')}
+        >
+          AI-провайдеры
+        </a>
+      </nav>
+
+      {section === 'ai' ? (
+        <div className="mt-6">
+          <AiProvidersSection returnTo={returnTo} action={action} />
+        </div>
+      ) : !configured ? (
         <div className="mt-8">
           <AuthSetupCard />
         </div>
@@ -158,6 +203,24 @@ export function AccountView({
             Выход завершает сессию, но не удаляет облачные данные или локальную библиотеку.
           </p>
         </div>
+      )}
+
+      {section !== 'ai' && (
+        <section className="mt-5 rounded-xl border border-line bg-surface p-5 sm:p-6">
+          <h2 className="font-display text-lg">AI-провайдеры</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            Один активный провайдер используется для генерации курсов, материалов уроков и
+            AI-ассистента. Ключ хранится только в этом браузере и не синхронизируется.
+          </p>
+          <p className="mt-3 break-words text-xs text-muted">{activeAiLabel}</p>
+          <a
+            href="#/account/ai"
+            className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-4 py-2 text-sm text-ink transition hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            Открыть настройки AI
+            <ArrowRightIcon className="h-3.5 w-3.5" />
+          </a>
+        </section>
       )}
 
       <section className="mt-5 rounded-xl border border-line bg-surface p-5 sm:p-6">

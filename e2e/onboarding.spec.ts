@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demoBlueprint } from '../src/data/demo';
+import { seedAiProfile } from './ai-helpers';
 
 test('пустая библиотека показывает «Как начнём?», а пропуск запоминается', async ({ page }) => {
   await page.goto('/#/');
@@ -163,11 +164,11 @@ test('AI-сценарий показывает «Структура готова
     });
   });
 
+  await seedAiProfile(page);
   await page.goto('/#/');
   await page.getByRole('button', { name: /Создать курс с помощью AI/ }).click();
   await expect(page).toHaveURL(/#\/ai/);
 
-  await page.getByLabel('API-ключ OpenRouter').fill('sk-or-test');
   await page.getByLabel('Тема').fill('Python для анализа данных');
   await page.getByLabel('Результат обучения').fill('Писать скрипты для отчётов');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
@@ -205,9 +206,9 @@ test('ошибка AI показывается рядом с действием 
     });
   });
 
+  await seedAiProfile(page, { apiKey: 'sk-or-bad' });
   await page.goto('/#/');
   await page.getByRole('button', { name: /Создать курс с помощью AI/ }).click();
-  await page.getByLabel('API-ключ OpenRouter').fill('sk-or-bad');
   await page.getByLabel('Тема').fill('Python');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
 

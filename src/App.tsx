@@ -8,6 +8,7 @@ import { downloadText } from './lib/download';
 import { useCloudSync } from './lib/useCloudSync';
 import type { LessonPatch } from './lib/lessonMaterial';
 import { scheduleKey } from './lib/schedule';
+import { safeReturnTo } from './lib/routes';
 import { AUTH_ERROR_KEY, describeAuthError, readAuthError } from './lib/auth';
 import { useAuth } from './lib/useAuth';
 import {
@@ -48,7 +49,10 @@ import { CloseIcon } from './components/Icons';
 import { usePwaUpdate } from './lib/usePwaUpdate';
 
 function parseHash(hash: string): Route {
-  const path = hash.replace(/^#/, '') || '/';
+  const raw = hash.replace(/^#/, '') || '/';
+  const queryIndex = raw.indexOf('?');
+  const path = queryIndex === -1 ? raw : raw.slice(0, queryIndex);
+  const params = new URLSearchParams(queryIndex === -1 ? '' : raw.slice(queryIndex + 1));
   if (path === '/') return { name: 'library' };
   if (path === '/import') return { name: 'import' };
   if (path === '/ai') return { name: 'ai' };
@@ -60,6 +64,13 @@ function parseHash(hash: string): Route {
   if (path === '/demo') return { name: 'demo' };
   if (path === '/login') return { name: 'login' };
   if (path === '/account') return { name: 'account' };
+  if (path === '/account/ai') {
+    return {
+      name: 'accountAi',
+      returnTo: safeReturnTo(params.get('returnTo')),
+      action: params.get('action') ?? undefined,
+    };
+  }
   const match = /^\/course\/([\w-]+)$/.exec(path);
   if (match) return { name: 'course', id: match[1] };
   const lessonMatch = /^\/course\/([\w-]+)\/lesson\/(\d+)\/(\d+)$/.exec(path);
@@ -69,6 +80,7 @@ function parseHash(hash: string): Route {
       courseId: lessonMatch[1],
       moduleIndex: Number(lessonMatch[2]),
       lessonIndex: Number(lessonMatch[3]),
+      action: params.get('action') ?? undefined,
     };
   }
   return { name: 'notFound' };
@@ -846,6 +858,21 @@ export default function App() {
           />
         )}
 
+        {route.name === 'accountAi' && (
+          <AccountView
+            section="ai"
+            returnTo={route.returnTo}
+            action={route.action}
+            user={auth.user}
+            configured={auth.configured}
+            syncStatus={sync.status}
+            syncError={sync.error}
+            lastSyncedAt={sync.lastSyncedAt}
+            onSync={sync.retry}
+            pwa={pwa}
+          />
+        )}
+
         {route.name === 'course' &&
           (activeCourse ? (
             <CourseView
@@ -894,8 +921,9 @@ export default function App() {
               onSkipOnboarding={handleSkipOnboarding}
               onDismissLessonHint={handleDismissLessonHint}
               onDismissNoteHint={handleDismissNoteHint}
-              onDismissNoteConfirmation={handleDismissNoteConfirmation}
+                onDismissNoteConfirmation={handleDismissNoteConfirmation}
               onResetDemo={handleResetDemo}
+              action={lessonRoute.action}
             />
           ) : (
             <NotFoundView message="Урок не найден — возможно, курс изменился или был удалён." />
@@ -911,6 +939,7 @@ export default function App() {
           pwa.needRefresh &&
           !pwa.updateDismissed &&
           route.name !== 'account' &&
+          route.name !== 'accountAi' &&
           (!accountReady || sync.conflicts.length === 0)
         }
         onUpdate={pwa.applyUpdate}

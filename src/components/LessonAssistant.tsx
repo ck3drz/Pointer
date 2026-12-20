@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { chatCompletion } from '../lib/aiApi';
 import { getAiProvider } from '../lib/aiProviders';
-import { loadAiSettings, resolvedModel, saveAiSettings, type AiSettings } from '../lib/aiSettings';
+import { getActiveAiConfig } from '../lib/aiSettings';
 import {
   buildAssistantMessages,
   classifyAssistantError,
   describeSentContext,
   quotePreview,
   QUICK_COMMANDS,
+  stashPendingAiSelection,
   type AssistantMode,
   type AssistantSelection,
 } from '../lib/assistant';
+import { accountAiHref, safeReturnTo } from '../lib/routes';
 import { useOnline } from '../lib/useOnline';
 import {
   clearChatEntries,
@@ -95,9 +97,9 @@ export function LessonAssistant({
   onJumpToSelection: (selection: AssistantSelection) => void;
 }) {
   const online = useOnline();
-  const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
+  const aiConfig = getActiveAiConfig();
+  const provider = aiConfig.provider ? getAiProvider(aiConfig.provider) : null;
   const [includeNotes, setIncludeNotes] = useState(false);
-  const [contextOpen, setContextOpen] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>(() => loadChatEntries(chatStorageKey, chatKey));
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,24 +115,30 @@ export function LessonAssistant({
     saveChatEntries(chatStorageKey, chatKey, entries);
   }, [chatStorageKey, chatKey, entries]);
 
-  const provider = getAiProvider(settings.provider);
-  const model = resolvedModel(settings);
-  const hasKey = Boolean(settings.apiKey.trim());
+  const model = aiConfig.model;
+  const hasKey = aiConfig.connected && aiConfig.provider !== null;
   const hasSelection = Boolean(selection?.selectedText.trim());
   const sent = describeSentContext({ hasSelection, includeNotes });
+  const currentHash =
+    typeof window === 'undefined' ? '' : window.location.hash.replace(/^#/, '').split('?')[0];
+  const returnTo = safeReturnTo(currentHash) ?? '/';
+  const settingsHref = accountAiHref(returnTo, 'ask-ai');
+
+  function rememberSelectionForSettings() {
+    if (selection?.selectedText.trim()) stashPendingAiSelection(selection);
+  }
 
   function push(entry: Omit<ChatEntry, 'id'>) {
     setEntries((list) => [...list, { ...entry, id: createChatEntryId() }]);
   }
 
-  function changeModel(next: string) {
-    const updated = { ...settings, model: next };
-    setSettings(updated);
-    saveAiSettings(updated);
-  }
-
   async function send(mode: AssistantMode, text?: string) {
     if (busy) return;
+    const config = getActiveAiConfig();
+    if (!config.connected || !config.provider) {
+      push({ role: 'error', text: 'AI-провайдер не подключён. Настройте его в аккаунте.' });
+      return;
+    }
     const label = text?.trim() || QUICK_COMMANDS.find((item) => item.mode === mode)?.label || 'Вопрос';
     const attached = selection ?? undefined;
     push({ role: 'user', text: label, quote: attached });
@@ -151,8 +159,8 @@ export function LessonAssistant({
         mode === 'free_question' ? text : undefined,
       );
       const result = await chatCompletion(
-        { provider: settings.provider, baseUrl: settings.baseUrl, apiKey: settings.apiKey },
-        { model, messages, signal: controller.signal },
+        { provider: config.provider, baseUrl: config.baseUrl, apiKey: config.apiKey },
+        { model: config.model, messages, signal: controller.signal },
       );
       const tokens = result.usage?.totalTokens ?? 0;
       setSpent((value) => ({ tokens: value.tokens + tokens, cost: value.cost + (result.usage?.cost ?? 0) }));
@@ -190,31 +198,26 @@ export function LessonAssistant({
             type="button"
             onClick={onClose}
             aria-label="Свернуть панель AI-ассистента"
-            className="rounded-md px-2 py-1 text-xs text-muted hover:text-ink"
+            className="rounded-md px-2 py-1 text-xs text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             Свернуть
           </button>
         </div>
         <p className="mt-0.5 truncate text-[11px] text-muted">«{lesson.title}»</p>
-        {hasKey && (
+        {hasKey && provider && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-            <label className="flex items-center gap-1.5">
-              <span className="sr-only">Модель</span>
-              <select
-                value={model}
-                disabled={busy}
-                onChange={(event) => changeModel(event.target.value)}
-                className="max-w-[12rem] rounded-md border border-line bg-paper px-1.5 py-0.5 text-[11px] text-ink"
-              >
-                {Array.from(new Set([model, ...provider.models])).map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
             <span>
-              {provider.label} · потрачено {spent.tokens.toLocaleString('ru-RU')} ток.
+              {provider.label} · {model}
+            </span>
+            <a
+              href={settingsHref}
+              onClick={rememberSelectionForSettings}
+              className="text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Изменить
+            </a>
+            <span>
+              потрачено {spent.tokens.toLocaleString('ru-RU')} ток.
               {spent.cost > 0 ? ` · $${spent.cost.toFixed(4)}` : ''}
             </span>
           </div>
@@ -224,12 +227,18 @@ export function LessonAssistant({
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {!hasKey ? (
           <div className="rounded-lg bg-accent-soft p-3">
-            <p className="font-medium text-ink">Подключите своего AI-провайдера</p>
-            <p className="mt-1 text-muted">Ключ хранится в этом браузере и не передаётся сервису.</p>
-            <a href="#/ai" className="mt-2 inline-block text-accent hover:underline">
-              Подключить ключ
+            <p className="font-medium text-ink">Подключите AI-провайдера</p>
+            <p className="mt-1 leading-relaxed text-muted">
+              После настройки в аккаунте ассистент сможет объяснять материал, давать подсказки и
+              проверять понимание.
+            </p>
+            <a
+              href={settingsHref}
+              onClick={rememberSelectionForSettings}
+              className="mt-2 inline-flex min-h-11 items-center font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Настроить AI
             </a>
-            <p className="mt-2 text-[11px] text-muted">Не вводите ключ на общем компьютере.</p>
           </div>
         ) : (
           <>
@@ -288,47 +297,48 @@ export function LessonAssistant({
 
       {hasKey && (
         <div className="shrink-0 border-t border-line px-3 py-3">
-          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-            <span>
-              {hasSelection
-                ? 'AI видит текущий урок и выделенный фрагмент.'
-                : 'AI видит текущий урок.'}
-            </span>
-            <button
-              type="button"
-              aria-expanded={contextOpen}
-              onClick={() => setContextOpen((value) => !value)}
-              className="text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-            >
-              Изменить контекст
-            </button>
-            {entries.length > 0 && (
-              <button type="button" onClick={clearHistory} className="text-accent hover:underline">
-                Очистить историю
-              </button>
-            )}
-          </div>
-          {contextOpen && (
-            <div className="mb-2 space-y-1.5 rounded-lg border border-line bg-paper px-2.5 py-2 text-[11px] text-muted">
-              <p>AI видит: {sent.join(', ')}.</p>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={includeNotes}
-                  onChange={(event) => setIncludeNotes(event.target.checked)}
-                />
-                добавить мои заметки к уроку
-              </label>
+          <div
+            aria-label={`AI видит: ${sent.join(', ')}`}
+            className="mb-2 rounded-lg border border-line bg-paper px-2.5 py-2 text-[11px] text-muted"
+          >
+            <p className="font-medium text-ink">AI видит:</p>
+            <ul className="mt-1 space-y-0.5">
+              <li>✓ текущий урок</li>
+              <li>{hasSelection ? '✓ выделенный фрагмент' : '☐ выделенный фрагмент, если он выбран'}</li>
+              <li>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={includeNotes}
+                    onChange={(event) => setIncludeNotes(event.target.checked)}
+                  />
+                  мои заметки
+                </label>
+              </li>
+              <li>☐ весь курс</li>
+            </ul>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
+              <span>Курс целиком не отправляется.</span>
               {hasSelection && (
-                <button type="button" onClick={onClearSelection} className="text-accent hover:underline">
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  className="text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
                   убрать выделенный фрагмент
                 </button>
               )}
-              <p className="text-[10px] leading-relaxed">
-                Курс целиком не отправляется — только текущий урок и то, что выбрано выше.
-              </p>
+              {entries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearHistory}
+                  className="text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
+                  Очистить историю
+                </button>
+              )}
             </div>
-          )}
+          </div>
           {selection && selection.selectedText.trim() && (
             <SelectionQuote
               selection={selection}
@@ -375,7 +385,11 @@ export function LessonAssistant({
               </button>
             )}
           </form>
-          {!online && <p className="mt-2 text-[11px] text-muted">Нет сети: ассистент недоступен, курс и заметки доступны.</p>}
+          {!online && (
+            <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              AI недоступен без подключения к провайдеру. Курс и заметки по-прежнему доступны.
+            </p>
+          )}
         </div>
       )}
     </aside>

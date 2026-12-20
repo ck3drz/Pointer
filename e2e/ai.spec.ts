@@ -1,42 +1,65 @@
 import { expect, test } from '@playwright/test';
 import { demoBlueprint } from '../src/data/demo';
+import { seedAiProfile } from './ai-helpers';
 
-test('провайдер AI выбирается и переживает перезагрузку', async ({ page }) => {
-  await page.goto('/#/ai');
+test('AI-провайдер настраивается в аккаунте и переживает перезагрузку', async ({ page }) => {
+  await page.goto('/#/account/ai');
 
-  const provider = page.getByLabel('Провайдер');
+  await expect(page.getByRole('heading', { name: 'AI-провайдеры' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI-провайдер не подключён' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Добавить провайдера' }).click();
+  const provider = page.getByLabel('Провайдер', { exact: true });
   await expect(provider).toHaveValue('openrouter');
+  await expect(page.getByLabel('Модель')).toHaveValue('google/gemma-4-31b-it:free');
 
   await provider.selectOption('openai');
-
-  await expect(page.getByLabel('API-ключ OpenAI')).toBeVisible();
+  const keyInput = page.getByLabel(/API-ключ OpenAI/);
+  await expect(keyInput).toBeVisible();
   await expect(page.getByLabel('Модель')).toHaveValue('gpt-4.1-mini');
+  await expect(keyInput).toHaveAttribute('type', 'password');
+
+  await keyInput.fill('sk-openai-test');
+  await page.getByRole('button', { name: 'Показать API-ключ' }).click();
+  await expect(keyInput).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Скрыть API-ключ' }).click();
+  await expect(keyInput).toHaveAttribute('type', 'password');
+  await page.getByRole('checkbox', { name: /Запомнить ключ/ }).check();
+
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+
+  await expect(page.getByText('Активный провайдер', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /OpenAI · gpt-4\.1-mini/ })).toBeVisible();
+  await expect(page.getByText(/Ключ: .+••••••••test/)).toBeVisible();
+  await expect(page.getByText('Настройки сохранены.')).toBeVisible();
+  expect(await page.locator('body').innerText()).not.toContain('sk-openai-test');
+
+  const stored = await page.evaluate(() => ({
+    prefs: localStorage.getItem('pointer/ai/v2/preferences') ?? '',
+    secrets: localStorage.getItem('pointer/ai/v2/secrets') ?? '',
+  }));
+  expect(stored.prefs).not.toContain('sk-openai-test');
+  expect(stored.secrets).toContain('sk-openai-test');
 
   await page.reload();
-
-  await expect(page.getByLabel('Провайдер')).toHaveValue('openai');
-  await expect(page.getByLabel('API-ключ OpenAI')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI-провайдеры' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /OpenAI · gpt-4\.1-mini/ })).toBeVisible();
+  await expect(page.getByText(/Ключ: .+••••••••test/)).toBeVisible();
 });
 
-test('проверка подключения, подсказка при смене провайдера и забывание ключа', async ({ page }) => {
-  await page.goto('/#/ai');
-
-  const keyInput = page.getByLabel('API-ключ OpenRouter');
-  await keyInput.fill('sk-or-test');
-  await expect(
-    page.getByText('Ключ хранится только в памяти вкладки до перезагрузки.'),
-  ).toBeVisible();
-
+test('проверка подключения, переключение активного и удаление ключа', async ({ page }) => {
+  const cors = {
+    'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization,content-type,http-referer,x-title',
+  };
+  const requests: Array<{ messages: Array<{ content: string }>; model?: string }> = [];
   await page.route('https://openrouter.ai/**', async (route) => {
-    const cors = {
-      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'authorization,content-type,http-referer,x-title',
-    };
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: cors });
       return;
     }
+    requests.push(route.request().postDataJSON() as { messages: Array<{ content: string }> });
     await route.fulfill({
       status: 200,
       headers: { ...cors, 'Content-Type': 'application/json' },
@@ -47,35 +70,85 @@ test('проверка подключения, подсказка при сме�
     });
   });
 
-  const checkButton = page.getByRole('button', { name: 'Проверить подключение' });
-  await expect(checkButton).toBeEnabled();
-  await checkButton.click();
-  await expect(page.getByRole('status')).toContainText('Ключ принят');
+  await page.goto('/#/account/ai');
+  await page.getByRole('button', { name: 'Добавить провайдера' }).click();
+  const keyInput = page.getByLabel(/API-ключ OpenRouter/);
+  await keyInput.fill('sk-or-test');
+  await expect(
+    page.getByText(
+      'Ключ хранится только в этом браузере и не передаётся Pointer.',
+      { exact: false },
+    ),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Проверить подключение' }).click();
+
+  await expect(page.getByRole('status')).toContainText('Подключение проверено');
+  await expect(page.getByRole('status')).toContainText(
+    'Провайдер отвечает, конфигурация готова к использованию.',
+  );
+  expect(requests[0]?.model).toBe('google/gemma-4-31b-it:free');
+  expect(requests[0]?.messages.map((message) => message.content).join('\n')).toContain(
+    'Ответь одним словом: ок',
+  );
   await expect(page.getByRole('heading', { name: 'Черновик' })).toHaveCount(0);
 
-  await page.getByLabel('Провайдер').selectOption('openai');
-  await expect(page.getByLabel('API-ключ OpenAI')).toHaveValue('');
-  await expect(page.getByText(/Ключ OpenRouter очищен/)).toBeVisible();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('heading', { name: /OpenRouter · google\/gemma-4-31b-it:free/ })).toBeVisible();
+  await expect(page.getByText(/Подключено · проверено/)).toBeVisible();
 
-  await page.getByLabel('API-ключ OpenAI').fill('sk-openai-test');
-  await page.getByText('Расширенные настройки').click();
+  await page.getByRole('button', { name: 'Добавить провайдера' }).click();
+  await page.getByLabel('Провайдер', { exact: true }).selectOption('openai');
+  await page.getByLabel(/API-ключ OpenAI/).fill('sk-openai-test');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('heading', { name: /OpenAI · gpt-4\.1-mini/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Сделать активным' }).first().click();
+  await expect(page.getByRole('heading', { name: /OpenRouter · google\/gemma-4-31b-it:free/ })).toBeVisible();
+
+  const list = page.getByRole('region', { name: 'Мои провайдеры' });
+  const openAiRow = list.locator('div.rounded-xl').filter({ hasText: 'OpenAI' }).first();
+  await openAiRow.getByRole('button', { name: 'Удалить' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Удалить ключ OpenAI?');
+  await expect(dialog).toContainText('После удаления AI-функции перестанут работать');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await openAiRow.getByRole('button', { name: 'Удалить' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить ключ' }).click();
+  await expect(openAiRow).toHaveCount(0);
+  const secrets = await page.evaluate(() => localStorage.getItem('pointer/ai/v2/secrets') ?? '');
+  expect(secrets).not.toContain('sk-openai-test');
+});
+
+test('после настройки AI из урока пользователь возвращается к ассистенту', async ({ page }) => {
+  await page.goto('/#/demo');
+  await page.getByRole('link', { name: /Как работает Python/ }).first().click();
+  await page.getByRole('button', { name: 'Спросить AI по текущему уроку' }).first().click();
+
+  const panel = page.getByRole('complementary', { name: 'AI-ассистент' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('Подключите AI-провайдера')).toBeVisible();
+  const configure = panel.getByRole('link', { name: 'Настроить AI' });
+  const href = await configure.getAttribute('href');
+  expect(href).toContain('#/account/ai?');
+  expect(href).toContain('returnTo=');
+  expect(href).toContain('action=ask-ai');
+
+  await configure.click();
+  await expect(page).toHaveURL(/#\/account\/ai\?/);
+  await page.getByRole('button', { name: 'Добавить провайдера' }).click();
+  await page.getByLabel(/API-ключ OpenRouter/).fill('sk-or-test');
   await page.getByRole('checkbox', { name: /Запомнить ключ/ }).check();
-  await expect(page.getByText('Ключ сохранён в этом браузере (localStorage).')).toBeVisible();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
 
-  await page.getByRole('button', { name: 'Забыть ключ' }).click();
-  await expect(page.getByLabel('API-ключ OpenAI')).toHaveValue('');
-  await expect(page.getByText('Ключ не задан.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Забыть ключ' })).toHaveCount(0);
-
-  const stored = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('pointer/ai/v1') ?? '{}') as Record<string, unknown>,
-  );
-  expect(stored.apiKey).toBeUndefined();
-  expect(stored.provider).toBe('openai');
-
-  await page.reload();
-  await expect(page.getByLabel('Провайдер')).toHaveValue('openai');
-  await expect(page.getByLabel('API-ключ OpenAI')).toHaveValue('');
+  await expect(page).toHaveURL(/#\/course\/.+\/lesson\/0\/0/);
+  const returned = page.getByRole('complementary', { name: 'AI-ассистент' });
+  await expect(returned).toBeVisible();
+  await expect(returned.getByText(/OpenRouter · google\/gemma-4-31b-it:free/)).toBeVisible();
+  await expect(returned.getByText('AI видит:')).toBeVisible();
+  await expect(returned.getByText('✓ текущий урок')).toBeVisible();
+  await expect(returned.getByText('☐ весь курс')).toBeVisible();
 });
 
 test('режимы используют одно описание курса и показывают основное действие', async ({ page }) => {
@@ -163,8 +236,8 @@ test('AI учитывает замечания в повторном запро�
     });
   });
 
+  await seedAiProfile(page);
   await page.goto('/#/ai');
-  await page.getByLabel('API-ключ OpenRouter').fill('sk-or-test');
   await page.getByLabel('Тема').fill('Python');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
 
@@ -258,8 +331,8 @@ test('пакетная генерация просит подтверждени�
     });
   });
 
+  await seedAiProfile(page);
   await page.goto('/#/ai');
-  await page.getByLabel('API-ключ OpenRouter').fill('sk-or-test');
   await page.getByLabel('Тема').fill('Python');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
 
@@ -330,15 +403,15 @@ test('на мобильном результат генерации показы
     });
   });
 
+  await seedAiProfile(page);
   await page.goto('/#/ai');
-  await page.getByLabel('API-ключ OpenRouter').fill('sk-or-test');
   await page.getByLabel('Тема').fill('Python');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
   await expect(page.getByRole('heading', { name: 'Структура готова' })).toBeVisible();
 
   const formBox = await page.getByRole('heading', { name: 'Что за курс' }).boundingBox();
   const resultBox = await page.getByRole('heading', { name: 'Структура готова' }).boundingBox();
-  const settingsBox = await page.getByRole('heading', { name: 'Подключите AI-провайдера' }).boundingBox();
+  const settingsBox = await page.getByRole('heading', { name: /OpenRouter ·/ }).boundingBox();
   expect(formBox).not.toBeNull();
   expect(resultBox).not.toBeNull();
   expect(settingsBox).not.toBeNull();
