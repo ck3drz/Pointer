@@ -66,6 +66,7 @@ for (const width of viewportWidths) {
       '/#/about',
       '/#/login',
       '/#/account',
+      '/#/account/ai',
     ];
 
     for (const route of routes) {

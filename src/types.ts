@@ -109,6 +109,13 @@ export type Route =
   | { name: 'demo' }
   | { name: 'login' }
   | { name: 'account' }
+  | { name: 'accountAi'; returnTo?: string; action?: string }
   | { name: 'course'; id: string }
-  | { name: 'lesson'; courseId: string; moduleIndex: number; lessonIndex: number }
+  | {
+      name: 'lesson';
+      courseId: string;
+      moduleIndex: number;
+      lessonIndex: number;
+      action?: string;
+    }
   | { name: 'notFound' };

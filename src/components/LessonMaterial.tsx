@@ -5,20 +5,9 @@ import type { ValidationIssue } from '../lib/validate';
 import { buildLessonPrompt, parseLessonMaterial, type LessonPatch } from '../lib/lessonMaterial';
 import { lessonQualityNotes } from '../lib/courseQuality';
 import { describeAiError, generateLesson, retryReason } from '../lib/aiGeneration';
-import {
-  forgetAiKey,
-  loadAiSettings,
-  resolvedModel,
-  saveAiSession,
-  saveAiSettings,
-  type AiSettings,
-} from '../lib/aiSettings';
-import {
-  AI_PROVIDERS,
-  chatEndpoint,
-  getAiProvider,
-  type AiProviderId,
-} from '../lib/aiProviders';
+import { getActiveAiConfig } from '../lib/aiSettings';
+import { getAiProvider } from '../lib/aiProviders';
+import { accountAiHref, safeReturnTo } from '../lib/routes';
 import { chatCompletion, type ChatFn } from '../lib/aiApi';
 import { CopyButton } from './CopyButton';
 import { CheckIcon, CloseIcon, PencilIcon, PlusIcon, SparkIcon } from './Icons';
@@ -52,21 +41,22 @@ export function LessonMaterial({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [applied, setApplied] = useState(false);
 
-  const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadAiSettings());
-  const [showAiSettings, setShowAiSettings] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState('');
   const [aiError, setAiError] = useState('');
   const [aiIssues, setAiIssues] = useState<ValidationIssue[]>([]);
-  const [providerHint, setProviderHint] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const prompt = buildLessonPrompt(course, moduleIndex, lessonIndex);
-  const provider = getAiProvider(aiSettings.provider);
-  const activeModel = resolvedModel(aiSettings);
-  const aiReady = !provider.requiresKey || Boolean(aiSettings.apiKey.trim());
+  const aiConfig = getActiveAiConfig();
+  const provider = aiConfig.provider ? getAiProvider(aiConfig.provider) : null;
+  const activeModel = aiConfig.model;
+  const aiReady = aiConfig.connected;
+  const currentPath =
+    typeof window === 'undefined' ? '' : window.location.hash.replace(/^#/, '').split('?')[0];
+  const aiSettingsHref = accountAiHref(safeReturnTo(currentPath));
 
   function qualityWarnings(patch: LessonPatch, base: string[]): string[] {
     const lesson = course.modules[moduleIndex]?.lessons[lessonIndex];
@@ -99,83 +89,31 @@ export function LessonMaterial({
     if (nextWarnings.length === 0) setOpen(false);
   }
 
-  function handleRememberChange(checked: boolean) {
-    const next = { ...aiSettings, remember: checked };
-    setAiSettings(next);
-    saveAiSettings(next);
-  }
-
-  function handleProviderChange(providerId: AiProviderId) {
-    if (aiBusy || providerId === aiSettings.provider) return;
-    const preset = getAiProvider(providerId);
-    const hadKey = Boolean(aiSettings.apiKey.trim());
-    // Ключи разных сервисов несовместимы, поэтому при смене провайдера его нужно ввести заново.
-    const next: AiSettings = {
-      ...aiSettings,
-      provider: providerId,
-      model: preset.defaultModel,
-      apiKey: '',
-    };
-    setAiSettings(next);
-    saveAiSettings(next);
-    setProviderHint(
-      hadKey
-        ? `Ключ ${provider.label} очищен: у каждого сервиса свой ключ. Вставьте ключ ${preset.label}.`
-        : '',
-    );
-  }
-
-  function handleKeyChange(value: string) {
-    const next = { ...aiSettings, apiKey: value };
-    setAiSettings(next);
-    // Ключ переживает переход на другой урок, даже если поле не успело потерять фокус.
-    saveAiSession(next);
-    if (value.trim()) setProviderHint('');
-  }
-
-  function handleForgetKey() {
-    setAiSettings((prev) => ({ ...prev, apiKey: '' }));
-    forgetAiKey();
-    setProviderHint('');
-  }
-
   async function generateWithByok() {
     if (aiBusy) return;
-
-    if (provider.requiresKey && !aiSettings.apiKey.trim()) {
-      setShowAiSettings(true);
-      setAiError(
-        `Введите API-ключ ${provider.label} — он нужен для запроса и хранится только в браузере.`,
-      );
+    const config = getActiveAiConfig();
+    if (!config.connected || !config.provider) {
+      setAiError('AI-провайдер не подключён. Откройте настройки AI в аккаунте и добавьте ключ.');
       return;
     }
-    if (!chatEndpoint(aiSettings.provider, aiSettings.baseUrl)) {
-      setShowAiSettings(true);
-      setAiError(
-        'Укажите адрес сервера с OpenAI-совместимым API, например http://localhost:11434/v1.',
-      );
-      return;
-    }
-    if (!activeModel) {
-      setShowAiSettings(true);
-      setAiError('Укажите ID модели.');
-      return;
-    }
-
-    saveAiSettings(aiSettings);
+    const activeProvider = getAiProvider(config.provider);
     setAiBusy(true);
     setAiError('');
     setAiIssues([]);
-    setAiNotice(`Запрос ушёл в ${provider.label}…`);
+    setAiNotice(`Запрос ушёл в ${activeProvider.label}…`);
     setIssues(null);
 
     const controller = new AbortController();
     abortRef.current = controller;
-    const chat: ChatFn = (options) => chatCompletion(aiSettings, options);
+    const chat: ChatFn = (options) =>
+      chatCompletion(
+        { provider: config.provider!, baseUrl: config.baseUrl, apiKey: config.apiKey },
+        options,
+      );
 
     try {
       const result = await generateLesson(chat, course, moduleIndex, lessonIndex, {
-        model: activeModel,
+        model: config.model,
         signal: controller.signal,
         onRetry: ({ delayMs, error }) => {
           const seconds = Math.ceil(delayMs / 1000);
@@ -269,35 +207,37 @@ export function LessonMaterial({
               Собрать с помощью BYOK
             </p>
             <p className="mt-1 max-w-lg text-[11px] leading-relaxed text-muted">
-              поинтер отправит в {provider.label} план курса и этот урок, а ответ сразу
-              вставит в материал. Ключ остаётся в браузере.
+              {provider
+                ? `поинтер отправит в ${provider.label} план курса и этот урок, а ответ сразу вставит в материал. Ключ остаётся в браузере.`
+                : 'Подключите AI-провайдера в настройках аккаунта, чтобы собирать материал урока автоматически.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void generateWithByok()}
-              disabled={aiBusy}
-              className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
-            >
-              <SparkIcon className="h-3.5 w-3.5" />
-              {aiBusy ? 'Собираю…' : aiReady ? 'Собрать урок' : 'Подключить ключ'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAiSettings((value) => !value)}
-              disabled={aiBusy}
-              className="rounded-full border border-line bg-surface px-3 py-2 text-xs text-muted transition hover:border-accent/40 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {showAiSettings ? 'Скрыть' : 'Настройки'}
-            </button>
+            {aiReady ? (
+              <button
+                type="button"
+                onClick={() => void generateWithByok()}
+                disabled={aiBusy}
+                className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
+              >
+                <SparkIcon className="h-3.5 w-3.5" />
+                {aiBusy ? 'Собираю…' : 'Собрать урок'}
+              </button>
+            ) : (
+              <a
+                href={aiSettingsHref}
+                className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong"
+              >
+                Открыть настройки AI
+              </a>
+            )}
           </div>
         </div>
 
         {aiBusy && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper/60 px-3 py-2">
             <p className="text-[11px] leading-relaxed text-muted">
-              {aiNotice || `Запрос ушёл в ${provider.label}…`}
+              {aiNotice || `Запрос ушёл в ${provider?.label ?? 'провайдер'}…`}
             </p>
             <button
               type="button"
@@ -310,150 +250,18 @@ export function LessonMaterial({
           </div>
         )}
 
-        {showAiSettings && (
-          <div className="mt-3 space-y-3 border-t border-line pt-3">
-            <label className="block">
-              <span className="text-[10px] text-muted">Провайдер</span>
-              <select
-                value={aiSettings.provider}
-                onChange={(event) =>
-                  handleProviderChange(event.target.value as AiProviderId)
-                }
-                disabled={aiBusy}
-                className="mt-1 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-xs text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-              >
-                {AI_PROVIDERS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {aiSettings.provider === 'custom' && (
-              <label className="block">
-                <span className="text-[10px] text-muted">Адрес сервера</span>
-                <input
-                  type="url"
-                  value={aiSettings.baseUrl}
-                  onChange={(event) =>
-                    setAiSettings((prev) => ({ ...prev, baseUrl: event.target.value }))
-                  }
-                  onBlur={(event) =>
-                    saveAiSettings({ ...aiSettings, baseUrl: event.currentTarget.value })
-                  }
-                  placeholder="http://localhost:11434/v1"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={aiBusy}
-                  className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-[11px] text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-                <span className="mt-1 block text-[10px] leading-relaxed text-muted">
-                  Адрес до /v1 — клиент сам добавит /chat/completions.
-                </span>
-              </label>
-            )}
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="text-[10px] text-muted">
-                  API-ключ {provider.label}
-                  {provider.requiresKey ? '' : ' (если нужен)'}
-                </span>
-                <input
-                  type="password"
-                  value={aiSettings.apiKey}
-                  onChange={(event) => handleKeyChange(event.target.value)}
-                  onBlur={(event) =>
-                    saveAiSettings({ ...aiSettings, apiKey: event.currentTarget.value })
-                  }
-                  placeholder={provider.keyPlaceholder}
-                  autoComplete="off"
-                  disabled={aiBusy}
-                  className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-[11px] text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[10px] text-muted">Модель</span>
-                <input
-                  type="text"
-                  list="lesson-ai-models"
-                  value={aiSettings.model}
-                  onChange={(event) =>
-                    setAiSettings((prev) => ({ ...prev, model: event.target.value }))
-                  }
-                  onBlur={(event) =>
-                    saveAiSettings({ ...aiSettings, model: event.currentTarget.value })
-                  }
-                  placeholder={provider.defaultModel || 'ID модели'}
-                  disabled={aiBusy}
-                  className="mt-1 w-full rounded-xl bg-[#111111] px-3 py-2 font-mono text-[11px] text-[#f2f2f2] placeholder:text-[#f2f2f2]/40 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
-                />
-                <datalist id="lesson-ai-models">
-                  {provider.models.map((model) => (
-                    <option key={model} value={model} />
-                  ))}
-                </datalist>
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] leading-relaxed text-muted">
-                {aiSettings.apiKey.trim()
-                  ? aiSettings.remember
-                    ? 'Ключ сохранён в этом браузере (localStorage).'
-                    : 'Ключ хранится только в памяти вкладки до перезагрузки.'
-                  : 'Ключ не задан.'}
-              </span>
-              {aiSettings.apiKey.trim() && (
-                <button
-                  type="button"
-                  onClick={handleForgetKey}
-                  disabled={aiBusy}
-                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-muted transition hover:border-danger/40 hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Забыть ключ
-                </button>
-              )}
-            </div>
-            {providerHint && !aiSettings.apiKey.trim() && (
-              <p className="text-[11px] leading-relaxed text-accent">{providerHint}</p>
-            )}
-
-            <label className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
-              <input
-                type="checkbox"
-                checked={aiSettings.remember}
-                onChange={(event) => handleRememberChange(event.target.checked)}
-                disabled={aiBusy}
-                className="mt-0.5 h-3.5 w-3.5 accent-[var(--color-accent)]"
-              />
-              Запомнить ключ в этом браузере. Без галочки он живёт до перезагрузки страницы.
-            </label>
-
-            <p className="text-[11px] leading-relaxed text-muted">
-              {provider.note ?? `По умолчанию — ${provider.defaultModel}.`}
-              {provider.keysUrl && (
-                <>
-                  {' '}
-                  <a
-                    href={provider.keysUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-accent hover:underline"
-                  >
-                    Ключ {provider.label}
-                  </a>
-                </>
-              )}
-              . Общий режим генерации — на странице{' '}
-              <a href="#/ai" className="font-medium text-accent hover:underline">
-                AI-режим
-              </a>
-              .
-            </p>
-          </div>
-        )}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper/60 px-3 py-2 text-[11px] text-muted">
+          {aiConfig.connected && provider ? (
+            <span>
+              Используется <span className="font-medium text-ink">{provider.label} · {activeModel}</span>
+            </span>
+          ) : (
+            <span>AI-провайдер не подключён.</span>
+          )}
+          <a href={aiSettingsHref} className="font-medium text-accent hover:underline">
+            {aiConfig.connected ? 'Изменить в настройках аккаунта' : 'Открыть настройки AI'}
+          </a>
+        </div>
 
         {aiError && (
           <div className="mt-3 rounded-xl border border-danger/25 bg-danger/5 px-3 py-2">

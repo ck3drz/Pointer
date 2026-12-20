@@ -45,6 +45,45 @@ export interface AssistantSelection {
   endOffset?: number;
 }
 
+export const PENDING_AI_SELECTION_KEY = 'pointer/ai/pending-selection';
+
+function browserSessionStorage(): Storage | undefined {
+  return typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
+}
+
+export function stashPendingAiSelection(selection: AssistantSelection | null): void {
+  if (!selection?.selectedText.trim()) return;
+  const storage = browserSessionStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(PENDING_AI_SELECTION_KEY, JSON.stringify(selection));
+  } catch {
+    // Приватный режим может запретить sessionStorage — просто не переносим выделение.
+  }
+}
+
+export function consumePendingAiSelection(): AssistantSelection | null {
+  const storage = browserSessionStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(PENDING_AI_SELECTION_KEY);
+    if (!raw) return null;
+    storage.removeItem(PENDING_AI_SELECTION_KEY);
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const value = parsed as Record<string, unknown>;
+    if (typeof value.selectedText !== 'string' || !value.selectedText.trim()) return null;
+    return {
+      selectedText: value.selectedText,
+      ...(typeof value.blockIndex === 'number' ? { blockIndex: value.blockIndex } : {}),
+      ...(typeof value.startOffset === 'number' ? { startOffset: value.startOffset } : {}),
+      ...(typeof value.endOffset === 'number' ? { endOffset: value.endOffset } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Однострочное превью цитаты: пробелы и переносы схлопываются, длинный текст обрезается. */
 export function quotePreview(text: string, limit: number = QUOTE_PREVIEW_CHARS): string {
   const flat = text.replace(/\s+/g, ' ').trim();

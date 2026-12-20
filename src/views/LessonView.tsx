@@ -15,7 +15,7 @@ import { AnnotationLayer } from '../components/AnnotationLayer';
 import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { describeSelection, jumpToSelection } from '../lib/annotationDom';
-import type { AssistantSelection } from '../lib/assistant';
+import { consumePendingAiSelection, type AssistantSelection } from '../lib/assistant';
 import { assistantChatLessonKey, assistantChatStorageKey } from '../lib/assistantChat';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
@@ -47,6 +47,7 @@ interface LessonViewProps {
   onDismissNoteConfirmation: () => void;
   chatOwnerId?: string | null;
   onResetDemo?: () => void;
+  action?: string;
 }
 
 export function LessonView({
@@ -66,6 +67,7 @@ export function LessonView({
   onAnnotationsChange,
   chatOwnerId,
   onResetDemo,
+  action,
 }: LessonViewProps) {
   const module = course.modules[moduleIndex];
   const lesson = module?.lessons[lessonIndex];
@@ -78,6 +80,21 @@ export function LessonView({
     window.addEventListener('assistant:toggle', toggle);
     return () => window.removeEventListener('assistant:toggle', toggle);
   }, []);
+  useEffect(() => {
+    if (action !== 'ask-ai') return;
+    setAssistantOpen(true);
+    const pending = consumePendingAiSelection();
+    if (pending) setAssistantSelection(pending);
+    const raw = window.location.hash.replace(/^#/, '');
+    if (raw.includes('?')) {
+      const clean = raw.split('?')[0];
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}#${clean}`,
+      );
+    }
+  }, [action]);
   const [assistantSelection, setAssistantSelection] = useState<AssistantSelection | null>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   useEffect(() => {
