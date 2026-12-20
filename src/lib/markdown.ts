@@ -202,10 +202,38 @@ function sanitize(html: string): string {
   return DOMPurify.sanitize(html, SANITIZE_OPTIONS);
 }
 
+const COPY_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="code-copy-icon code-copy-glyph"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-9A1.5 1.5 0 0 0 3 5.5v9A1.5 1.5 0 0 0 4.5 16"/></svg>';
+const CHECK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="code-copy-icon code-copy-done"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+
+function addCodeCopyButtons(html: string): string {
+  if (!html.includes('<pre') || typeof document === 'undefined') return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const pre of Array.from(template.content.querySelectorAll('pre'))) {
+    if (pre.parentElement?.classList.contains('code-block')) continue;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'code-block';
+    pre.replaceWith(wrapper);
+    wrapper.appendChild(pre);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'code-copy-button';
+    button.dataset.codeCopy = 'true';
+    button.setAttribute('aria-label', 'Скопировать код');
+    button.title = 'Скопировать код';
+    button.innerHTML = `${COPY_ICON}${CHECK_ICON}`;
+    wrapper.appendChild(button);
+  }
+  return template.innerHTML;
+}
+
 export function renderMarkdown(source: string): string {
   if (!source.trim()) return '';
   const html = marked.parse(source, { async: false });
-  return sanitize(typeof html === 'string' ? html : '');
+  const safe = sanitize(typeof html === 'string' ? html : '');
+  return addCodeCopyButtons(safe);
 }
 
 /** Инлайновая разметка без абзаца — для вопросов, вариантов и объяснений теста. */

@@ -66,6 +66,20 @@ describe('renderMarkdown: формулы', () => {
     expect(html).not.toContain('onerror');
   });
 
+  it('добавляет кнопку копирования к блокам кода, но не к inline-коду', () => {
+    const block = renderMarkdown('```js\nconst answer = 42;\n```');
+    expect(block).toContain('class="code-block"');
+    expect(block).toContain('data-code-copy="true"');
+    expect(block).toContain('aria-label="Скопировать код"');
+    expect(block).toContain('code-copy-glyph');
+    expect(block).toContain('code-copy-done');
+    expect(block).toContain('const answer = 42;');
+
+    const inline = renderMarkdown('Код `const answer = 42;` без блока.');
+    expect(inline).not.toContain('code-block');
+    expect(inline).not.toContain('data-code-copy');
+  });
+
   it('не трогает формулы в inline-коде и блоках кода', () => {
     const inline = renderMarkdown('Код `$x^2$` и `\\(y\\)` без формул.');
     expect(inline).not.toContain('class="katex"');
