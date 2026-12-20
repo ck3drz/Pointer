@@ -44,6 +44,7 @@ describe('chatCompletion', () => {
       model: 'test/model',
       messages: [{ role: 'user', content: 'привет' }],
       max_tokens: 4096,
+      usage: { include: true },
     });
   });
 
@@ -111,6 +112,7 @@ describe('chatCompletion', () => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body.max_completion_tokens).toBe(4096);
     expect(body.max_tokens).toBeUndefined();
+    expect(body.usage).toBeUndefined();
   });
 
   it('идёт на OpenAI-совместимый адрес Gemini', async () => {
@@ -264,8 +266,13 @@ describe('chatCompletion', () => {
     });
   });
 
-  it('считает пустой ответ ошибкой и помечает её как повторяемую', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content: '' } }] }));
+  it('считает пустой ответ ошибкой, сохраняя потраченные токены', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        usage: { prompt_tokens: 40, completion_tokens: 0, total_tokens: 40, cost: 0.0001 },
+        choices: [{ message: { content: '' } }],
+      }),
+    );
 
     await expect(
       chatCompletion(OPENROUTER, requestOptions(), fetchImpl as unknown as typeof fetch),
@@ -274,6 +281,30 @@ describe('chatCompletion', () => {
       status: 200,
       retryable: true,
       message: expect.stringContaining('пустой ответ'),
+      usage: {
+        promptTokens: 40,
+        completionTokens: 0,
+        totalTokens: 40,
+        cost: 0.0001,
+      },
+    });
+  });
+
+  it('сохраняет usage в ошибке внутри ответа провайдера', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        usage: { prompt_tokens: 30, completion_tokens: 10, total_tokens: 40 },
+        error: { message: 'Provider returned error', code: 502, metadata: { provider_name: 'Test' } },
+      }),
+    );
+
+    await expect(
+      chatCompletion(OPENROUTER, requestOptions(), fetchImpl as unknown as typeof fetch),
+    ).rejects.toMatchObject({
+      name: 'AiApiError',
+      status: 200,
+      provider: 'Test',
+      usage: { promptTokens: 30, completionTokens: 10, totalTokens: 40 },
     });
   });
 

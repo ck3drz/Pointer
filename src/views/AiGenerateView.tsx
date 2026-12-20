@@ -7,14 +7,22 @@ import {
   flattenBlueprintLessons,
   generateLesson,
   generateSkeleton,
-  repairCourse,
+  repairCourseStructure,
   retryReason,
   sumUsage,
   type BlueprintLesson,
 } from '../lib/aiGeneration';
 import { analyzeCourse } from '../lib/courseQuality';
 import { buildCourseRepairPrompt, type SkeletonPromptInput } from '../lib/prompt';
-import { clearAiDraft, loadAiDraft, saveAiDraft } from '../lib/aiDraft';
+import {
+  clearAiDraft,
+  clearAiSessionTotals,
+  loadAiDraft,
+  loadAiSessionTotals,
+  saveAiDraft,
+  saveAiSessionTotals,
+  type AiSessionTotals,
+} from '../lib/aiDraft';
 import {
   forgetAiKey,
   loadAiSettings,
@@ -74,12 +82,7 @@ interface GenerationMetrics {
   finished: boolean;
 }
 
-interface SessionTotals {
-  elapsedMs: number;
-  usage?: ChatTokenUsage;
-  usagePartial?: boolean;
-  operations: number;
-}
+type SessionTotals = AiSessionTotals;
 
 interface Progress {
   done: number;
@@ -145,6 +148,14 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(seconds / 60)} мин ${seconds % 60} с`;
 }
 
+/** Токены и число запросов, которые уже успели потратиться до ошибки. */
+function errorProgress(error: unknown): { usage?: ChatTokenUsage; attempts?: number } {
+  if (error instanceof AiGenerationError || error instanceof AiApiError) {
+    return { usage: error.usage, attempts: error.attempts };
+  }
+  return {};
+}
+
 export function AiGenerateView({
   onImport,
   embedded = false,
@@ -174,13 +185,19 @@ export function AiGenerateView({
   const resultRef = useRef<HTMLElement>(null);
   const generationStartedAtRef = useRef<number | null>(null);
   const [generationMetrics, setGenerationMetrics] = useState<GenerationMetrics | null>(null);
-  const [sessionTotals, setSessionTotals] = useState<SessionTotals>(EMPTY_TOTALS);
+  const [sessionTotals, setSessionTotals] = useState<SessionTotals>(
+    () => loadAiSessionTotals() ?? EMPTY_TOTALS,
+  );
 
   const isBusy = busy !== null;
   const provider = getAiProvider(settings.provider);
   const activeModel = resolvedModel(settings);
   const chat: ChatFn = (options) => chatCompletion(settings, options);
   const quality = useMemo(() => (blueprint ? analyzeCourse(blueprint) : []), [blueprint]);
+  const structureNotes = useMemo(
+    () => quality.filter((note) => note.scope === 'structure'),
+    [quality],
+  );
   const pendingLessons = useMemo(
     () =>
       blueprint
@@ -189,11 +206,16 @@ export function AiGenerateView({
     [blueprint],
   );
 
-  // Черновик переживает смену режима и уход на другую страницу в рамках вкладки.
+  // Черновик и итог сессии переживают смену режима и уход на другую страницу в рамках вкладки.
   useEffect(() => {
     if (blueprint) saveAiDraft({ blueprint, skeletonReady });
     else clearAiDraft();
   }, [blueprint, skeletonReady]);
+
+  useEffect(() => {
+    if (sessionTotals.operations > 0) saveAiSessionTotals(sessionTotals);
+    else clearAiSessionTotals();
+  }, [sessionTotals]);
 
   // Уход со страницы или переключение режима отменяет незавершённый платный запрос.
   useEffect(() => {
@@ -232,6 +254,23 @@ export function AiGenerateView({
   function startGenerationMetrics() {
     generationStartedAtRef.current = Date.now();
     setGenerationMetrics({ elapsedMs: 0, finished: false });
+  }
+
+  /** Обновляет токены и число запросов во время пакетной генерации. */
+  function updateLiveMetrics(
+    usage: ChatTokenUsage | undefined,
+    options: { partial?: boolean; requests?: number } = {},
+  ) {
+    setGenerationMetrics((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...(usage !== undefined ? { usage } : {}),
+            ...(options.partial !== undefined ? { usagePartial: options.partial } : {}),
+            ...(options.requests !== undefined ? { requests: options.requests } : {}),
+          }
+        : prev,
+    );
   }
 
   function finishGenerationMetrics(
@@ -373,13 +412,19 @@ export function AiGenerateView({
       return;
     }
 
+    if (repair && structureNotes.length === 0) return;
+
     if (repair && blueprint) {
-      const hasMaterials = flattenBlueprintLessons(blueprint).some((item) =>
-        Boolean(item.lesson.content.trim()),
+      const notesLabel = `${structureNotes.length} ${plural(structureNotes.length, ['замечание', 'замечания', 'замечаний'])}`;
+      const hasMaterials = flattenBlueprintLessons(blueprint).some(({ lesson }) =>
+        Boolean(lesson.content.trim() || lesson.resources.length || lesson.quiz),
       );
-      const notesLabel = `${quality.length} ${plural(quality.length, ['замечание', 'замечания', 'замечаний'])}`;
+      const materialHint =
+        quality.length > structureNotes.length
+          ? ' Замечания к материалам останутся — их исправляют перегенерацией уроков.'
+          : '';
       const confirmed = window.confirm(
-        `Исправить ${notesLabel}? Модель получит весь черновик курса${hasMaterials ? ' вместе с уже готовыми материалами уроков' : ''} и вернёт полный JSON. Это расход токенов и лимитов выбранного провайдера. Черновик заменится — прошлый вариант можно будет вернуть.`,
+        `Исправить ${notesLabel} по структуре курса? Модель получит только структуру — названия, типы и длительность уроков${hasMaterials ? ', без текста готовых материалов' : ''}. Готовые материалы не изменятся. Это расход токенов и лимитов выбранного провайдера. Черновик заменится — прошлый вариант можно будет вернуть.${materialHint}`,
       );
       if (!confirmed) return;
     }
@@ -404,10 +449,10 @@ export function AiGenerateView({
     try {
       const result =
         repair && previousBlueprint
-          ? await repairCourse(
+          ? await repairCourseStructure(
               chat,
               previousBlueprint,
-              quality.map(({ path, message: note }) => ({ path, message: note })),
+              structureNotes.map(({ path, message: note }) => ({ path, message: note })),
               { model: activeModel, signal: controller.signal, onRetry: retryNotice },
             )
           : await generateSkeleton(
@@ -426,19 +471,21 @@ export function AiGenerateView({
       const stats = `${result.blueprint.modules.length} ${plural(result.blueprint.modules.length, ['модуль', 'модуля', 'модулей'])} · ${lessonCount(result.blueprint)} ${plural(lessonCount(result.blueprint), ['урок', 'урока', 'уроков'])}`;
       if (repair) {
         const remaining = analyzeCourse(result.blueprint);
+        const remainingLabel = `${remaining.length} ${plural(remaining.length, ['замечание', 'замечания', 'замечаний'])}`;
         setMessage(
           remaining.length === 0
             ? `Замечания учтены: ${stats}.`
-            : `Черновик обновлён, но осталось ${remaining.length} ${plural(remaining.length, ['замечание', 'замечания', 'замечаний'])}. Можно повторить исправление или поправить вручную.`,
+            : remaining.some((note) => note.scope === 'structure')
+              ? `Черновик обновлён, но осталось ${remainingLabel}. Можно повторить исправление или поправить вручную.`
+              : `Структура обновлена, но осталось ${remainingLabel} к материалам: перегенерируйте нужные уроки кнопкой «Обновить».`,
         );
       } else {
         setMessage(`Структура готова: ${stats}.`);
       }
     } catch (error) {
-      if (error instanceof AiGenerationError) {
-        usage = error.usage;
-        requests = error.attempts;
-      }
+      const details = errorProgress(error);
+      usage = details.usage;
+      requests = details.attempts;
       if (controller.signal.aborted) {
         setMessage('Генерация остановлена.');
       } else {
@@ -517,16 +564,17 @@ export function AiGenerateView({
           setBlueprint(current);
           completed += 1;
         } catch (error) {
-          if (controller.signal.aborted) break;
-          failed += 1;
-          if (error instanceof AiGenerationError) {
-            requests += error.attempts ?? 0;
-            if (error.usage) usage = sumUsage(usage, error.usage);
-            else usagePartial = true;
-          } else {
-            requests += 1;
-            usagePartial = true;
+          const details = errorProgress(error);
+          if (controller.signal.aborted) {
+            if (details.attempts !== undefined) requests += details.attempts;
+            if (details.usage) usage = sumUsage(usage, details.usage);
+            else if (details.attempts !== undefined) usagePartial = true;
+            break;
           }
+          failed += 1;
+          requests += details.attempts ?? 1;
+          if (details.usage) usage = sumUsage(usage, details.usage);
+          else usagePartial = true;
           const info = describeAiError(error);
           setFailures((prev) => [
             ...prev,
@@ -546,6 +594,7 @@ export function AiGenerateView({
           total: pending.length,
           current: item.lesson.title,
         });
+        updateLiveMetrics(usage, { partial: usagePartial, requests });
 
         if (index < pending.length - 1) await delay(400);
       }
@@ -614,10 +663,9 @@ export function AiGenerateView({
           : 'Урок обновлён.',
       );
     } catch (error) {
-      if (error instanceof AiGenerationError) {
-        usage = error.usage;
-        requests = error.attempts;
-      }
+      const details = errorProgress(error);
+      usage = details.usage;
+      requests = details.attempts;
       if (controller.signal.aborted) {
         setMessage('Генерация остановлена.');
       } else {
@@ -649,6 +697,7 @@ export function AiGenerateView({
     setGenerationMetrics(null);
     setSessionTotals(EMPTY_TOTALS);
     clearAiDraft();
+    clearAiSessionTotals();
   }
 
   function undoRepair() {
@@ -666,6 +715,7 @@ export function AiGenerateView({
     if (!blueprint) return;
     abortRef.current?.abort();
     clearAiDraft();
+    clearAiSessionTotals();
     onImport(blueprint, { showResult: false });
   }
 
@@ -673,6 +723,7 @@ export function AiGenerateView({
     if (!blueprint) return;
     abortRef.current?.abort();
     clearAiDraft();
+    clearAiSessionTotals();
     onImport(blueprint, { openFirstLesson: true, showResult: false });
   }
 
@@ -1022,39 +1073,47 @@ export function AiGenerateView({
             </div>
           )}
 
-          {generationMetrics && (
+          {(generationMetrics || sessionTotals.operations > 1) && (
             <section
               aria-label="Ресурсы генерации"
               aria-live="polite"
               className="rounded-xl border border-line bg-surface p-4"
             >
               <p className="text-xs font-medium text-ink">Ресурсы генерации</p>
-              <p className="mt-1.5 text-xs text-muted">
-                Время выполнения: {formatElapsed(generationMetrics.elapsedMs)}
-                {!generationMetrics.finished && ' · идёт генерация'}
-              </p>
-              {generationMetrics.requests !== undefined && (
-                <p className="mt-1 text-xs text-muted">
-                  Запросов к модели: {generationMetrics.requests}
-                </p>
-              )}
-              {generationMetrics.usage ? (
-                <p className="mt-1 text-xs text-muted">
-                  Токены по данным провайдера
-                  {generationMetrics.usagePartial ? ' (неполные данные)' : ''}:{' '}
-                  {usageSummary(generationMetrics.usage)}
-                </p>
-              ) : generationMetrics.finished ? (
-                <p className="mt-1 text-xs text-muted">
-                  Провайдер не передал статистику токенов для этого запроса.
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-muted">
-                  Ждём ответ провайдера — токены появятся после завершения запроса.
-                </p>
+              {generationMetrics && (
+                <>
+                  <p className="mt-1.5 text-xs text-muted">
+                    Время выполнения: {formatElapsed(generationMetrics.elapsedMs)}
+                    {!generationMetrics.finished && ' · идёт генерация'}
+                  </p>
+                  {generationMetrics.requests !== undefined && (
+                    <p className="mt-1 text-xs text-muted">
+                      Запросов к модели: {generationMetrics.requests}
+                    </p>
+                  )}
+                  {generationMetrics.usage ? (
+                    <p className="mt-1 text-xs text-muted">
+                      Токены по данным провайдера
+                      {generationMetrics.usagePartial ? ' (неполные данные)' : ''}:{' '}
+                      {usageSummary(generationMetrics.usage)}
+                    </p>
+                  ) : generationMetrics.finished ? (
+                    <p className="mt-1 text-xs text-muted">
+                      Провайдер не передал статистику токенов для этого запроса.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted">
+                      Ждём ответ провайдера — токены появятся после завершения запроса.
+                    </p>
+                  )}
+                </>
               )}
               {sessionTotals.operations > 1 && (
-                <p className="mt-2 border-t border-line pt-2 text-xs text-muted">
+                <p
+                  className={`${
+                    generationMetrics ? 'mt-2 border-t border-line pt-2' : 'mt-1.5'
+                  } text-xs text-muted`}
+                >
                   Всего за сессию: {formatElapsed(sessionTotals.elapsedMs)} ·{' '}
                   {sessionTotals.operations}{' '}
                   {plural(sessionTotals.operations, ['операция', 'операции', 'операций'])}
@@ -1202,7 +1261,10 @@ export function AiGenerateView({
                     <p className="mt-1.5 text-[11px] text-muted">И ещё {quality.length - 6}…</p>
                   )}
                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                    Импорт не блокируется: это советы. Урок можно перегенерировать отдельно.
+                    Импорт не блокируется: это советы.{' '}
+                    {structureNotes.length > 0
+                      ? 'Исправление структуры не отправляет и не меняет готовые материалы уроков.'
+                      : 'Замечания к материалам исправляются перегенерацией нужного урока кнопкой «Обновить».'}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <CopyButton
@@ -1210,15 +1272,17 @@ export function AiGenerateView({
                       label="Скопировать промпт исправлений"
                       disabled={isBusy}
                     />
-                    <button
-                      type="button"
-                      onClick={() => void handleSkeleton(true)}
-                      disabled={isBusy}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <SparkIcon className="h-3.5 w-3.5" />
-                      {busy === 'repair' ? 'Исправляю…' : 'Исправить замечания'}
-                    </button>
+                    {structureNotes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSkeleton(true)}
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <SparkIcon className="h-3.5 w-3.5" />
+                        {busy === 'repair' ? 'Исправляю…' : 'Исправить замечания'}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}

@@ -1,10 +1,12 @@
 import type { CourseBlueprint } from '../types';
+import type { ChatTokenUsage } from './aiApi';
 import type { StorageLike } from './store';
 import type { SkeletonPromptInput } from './prompt';
 import { validateBlueprint } from './validate';
 
 const DESCRIPTION_KEY = 'pointer/ai-description/v1';
 const DRAFT_KEY = 'pointer/ai-draft/v1';
+const SESSION_TOTALS_KEY = 'pointer/ai-session-totals/v1';
 
 function defaultStorage(): StorageLike | undefined {
   return typeof window === 'undefined' ? undefined : window.sessionStorage;
@@ -21,6 +23,81 @@ function stringField(source: Record<string, unknown>, key: string): string | und
 export interface StoredAiDraft {
   blueprint: CourseBlueprint;
   skeletonReady: boolean;
+}
+
+export interface AiSessionTotals {
+  elapsedMs: number;
+  usage?: ChatTokenUsage;
+  usagePartial?: boolean;
+  operations: number;
+}
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function parseUsage(value: unknown): ChatTokenUsage | undefined {
+  if (!isRecord(value)) return undefined;
+  const promptTokens = nonNegativeNumber(value.promptTokens);
+  const completionTokens = nonNegativeNumber(value.completionTokens);
+  const totalTokens = nonNegativeNumber(value.totalTokens);
+  const cost = nonNegativeNumber(value.cost);
+  const usage: ChatTokenUsage = {
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+    ...(completionTokens !== undefined ? { completionTokens } : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+    ...(cost !== undefined ? { cost } : {}),
+  };
+  return Object.keys(usage).length > 0 ? usage : undefined;
+}
+
+/** Восстанавливает накопленные метрики вкладки, отклоняя повреждённые поля. */
+export function loadAiSessionTotals(
+  storage: StorageLike | undefined = defaultStorage(),
+): AiSessionTotals | null {
+  if (!storage) return null;
+  let parsed: unknown;
+  try {
+    const raw = storage.getItem(SESSION_TOTALS_KEY);
+    if (!raw) return null;
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const elapsedMs = nonNegativeNumber(parsed.elapsedMs);
+  const operations = nonNegativeNumber(parsed.operations);
+  if (elapsedMs === undefined || operations === undefined || !Number.isInteger(operations)) {
+    return null;
+  }
+  const usage = parseUsage(parsed.usage);
+  return {
+    elapsedMs,
+    operations,
+    ...(usage ? { usage } : {}),
+    ...(parsed.usagePartial === true ? { usagePartial: true } : {}),
+  };
+}
+
+export function saveAiSessionTotals(
+  totals: AiSessionTotals,
+  storage: StorageLike | undefined = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(SESSION_TOTALS_KEY, JSON.stringify(totals));
+  } catch {
+    // Переполненный sessionStorage не должен ломать генерацию.
+  }
+}
+
+export function clearAiSessionTotals(storage: StorageLike | undefined = defaultStorage()): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(SESSION_TOTALS_KEY);
+  } catch {
+    // Хранилище недоступно — удалять нечего.
+  }
 }
 
 /** Восстанавливает описание курса после перехода на другую страницу или перезагрузки вкладки. */

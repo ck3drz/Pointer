@@ -44,6 +44,9 @@ export class AiApiError extends Error {
   readonly providerLabel: string;
   readonly code: string | null;
   readonly retryable: boolean;
+  /** Токены, потраченные на уже выполненные запросы до этой ошибки. */
+  readonly usage?: ChatTokenUsage;
+  readonly attempts?: number;
 
   constructor(
     status: number,
@@ -54,6 +57,8 @@ export class AiApiError extends Error {
       providerLabel?: string;
       code?: string | null;
       retryable?: boolean;
+      usage?: ChatTokenUsage;
+      attempts?: number;
     } = {},
   ) {
     super(message);
@@ -64,6 +69,8 @@ export class AiApiError extends Error {
     this.providerLabel = details.providerLabel ?? 'Провайдер';
     this.code = details.code ?? null;
     this.retryable = details.retryable ?? false;
+    this.usage = details.usage;
+    this.attempts = details.attempts;
   }
 }
 
@@ -197,6 +204,7 @@ function parseCompletion(value: unknown): ParsedCompletion {
     return {
       content: '',
       model,
+      usage,
       hasReasoning: false,
       error: {
         message: rootError.message,
@@ -212,11 +220,11 @@ function parseCompletion(value: unknown): ParsedCompletion {
 
   const choices = value.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
-    return { content: '', model, hasReasoning: false };
+    return { content: '', model, usage, hasReasoning: false };
   }
 
   const first = choices[0];
-  if (!isRecord(first)) return { content: '', model, hasReasoning: false };
+  if (!isRecord(first)) return { content: '', model, usage, hasReasoning: false };
 
   const finishReason = typeof first.finish_reason === 'string' ? first.finish_reason : undefined;
   const choiceError = first.error;
@@ -225,6 +233,7 @@ function parseCompletion(value: unknown): ParsedCompletion {
     return {
       content: '',
       model,
+      usage,
       finishReason,
       hasReasoning: false,
       error: {
@@ -478,6 +487,10 @@ export async function chatCompletion(
     messages: options.messages,
     temperature: options.temperature ?? 0.4,
   };
+  if (provider.id === 'openrouter') {
+    // OpenRouter присылает usage.cost только при явном запросе учёта токенов.
+    body.usage = { include: true };
+  }
   body[provider.tokenParam] = options.maxTokens ?? 4096;
 
   async function send(payload: Record<string, unknown>): Promise<Response> {
@@ -535,6 +548,7 @@ export async function chatCompletion(
           providerLabel: provider.label,
           code: completion.error.code ?? null,
           retryable: true,
+          ...(completion.usage ? { usage: completion.usage } : {}),
         },
       );
     }
@@ -543,6 +557,7 @@ export async function chatCompletion(
       throw new AiApiError(response.status, emptyResponseMessage(completion), null, {
         providerLabel: provider.label,
         retryable: true,
+        ...(completion.usage ? { usage: completion.usage } : {}),
       });
     }
 

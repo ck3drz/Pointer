@@ -3,9 +3,12 @@ import { demoBlueprint } from '../data/demo';
 import type { StorageLike } from './store';
 import {
   clearAiDraft,
+  clearAiSessionTotals,
   loadAiDraft,
+  loadAiSessionTotals,
   loadCourseDescription,
   saveAiDraft,
+  saveAiSessionTotals,
   saveCourseDescription,
 } from './aiDraft';
 
@@ -78,6 +81,60 @@ describe('aiDraft', () => {
     ).toBeNull();
   });
 
+  it('сохраняет, загружает и очищает итог сессии', () => {
+    const storage = memoryStorage();
+    const totals = {
+      elapsedMs: 1500,
+      usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: 0.002 },
+      usagePartial: true,
+      operations: 3,
+    };
+
+    saveAiSessionTotals(totals, storage);
+    expect(loadAiSessionTotals(storage)).toEqual(totals);
+
+    clearAiSessionTotals(storage);
+    expect(loadAiSessionTotals(storage)).toBeNull();
+  });
+
+  it('отклоняет повреждённый итог сессии и игнорирует плохие поля usage', () => {
+    expect(
+      loadAiSessionTotals(memoryStorage({ 'pointer/ai-session-totals/v1': '{bad' })),
+    ).toBeNull();
+    expect(
+      loadAiSessionTotals(
+        memoryStorage({
+          'pointer/ai-session-totals/v1': JSON.stringify({ elapsedMs: -1, operations: 2 }),
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      loadAiSessionTotals(
+        memoryStorage({
+          'pointer/ai-session-totals/v1': JSON.stringify({
+            elapsedMs: 10,
+            operations: 1.5,
+          }),
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      loadAiSessionTotals(
+        memoryStorage({
+          'pointer/ai-session-totals/v1': JSON.stringify({
+            elapsedMs: 10,
+            operations: 2,
+            usage: { promptTokens: 10, completionTokens: -5, cost: 'много' },
+          }),
+        }),
+      ),
+    ).toEqual({
+      elapsedMs: 10,
+      operations: 2,
+      usage: { promptTokens: 10 },
+    });
+  });
+
   it('переживает недоступное хранилище', () => {
     const broken: StorageLike = {
       getItem: () => {
@@ -94,7 +151,10 @@ describe('aiDraft', () => {
     expect(() => saveCourseDescription({ topic: 'Python' }, broken)).not.toThrow();
     expect(() => saveAiDraft({ blueprint: demoBlueprint, skeletonReady: true }, broken)).not.toThrow();
     expect(() => clearAiDraft(broken)).not.toThrow();
+    expect(() => saveAiSessionTotals({ elapsedMs: 1, operations: 1 }, broken)).not.toThrow();
+    expect(() => clearAiSessionTotals(broken)).not.toThrow();
     expect(loadCourseDescription(broken)).toBeNull();
     expect(loadAiDraft(broken)).toBeNull();
+    expect(loadAiSessionTotals(broken)).toBeNull();
   });
 });

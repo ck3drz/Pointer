@@ -6,7 +6,9 @@ import {
   applyLessonPatchToBlueprint,
   flattenBlueprintLessons,
   generateLesson,
+  mergeStructureRepair,
   repairCourse,
+  repairCourseStructure,
   generateSkeleton,
   retryReason,
   sumUsage,
@@ -96,6 +98,57 @@ describe('generateSkeleton', () => {
     expect(delays).toEqual([800]);
   });
 
+  it('складывает usage автоматического повтора провайдера', async () => {
+    let calls = 0;
+    const chat: ChatFn = async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new AiApiError(429, 'Provider returned error', 0, {
+          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: 0.001 },
+        });
+      }
+      return {
+        content: JSON.stringify(demoBlueprint),
+        usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30, cost: 0.002 },
+      };
+    };
+
+    const result = await generateSkeleton(chat, { topic: 'Python' }, { model: 'test/model' });
+
+    expect(calls).toBe(2);
+    expect(result.attempts).toBe(1);
+    expect(result.usage).toEqual({
+      promptTokens: 30,
+      completionTokens: 15,
+      totalTokens: 45,
+      cost: 0.003,
+    });
+  });
+
+  it('сохраняет usage всех автоматических попыток, если повтор тоже упал', async () => {
+    let calls = 0;
+    const chat: ChatFn = async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new AiApiError(429, 'Лимит запросов.', 0, {
+          usage: { promptTokens: 10, completionTokens: 0, totalTokens: 10 },
+        });
+      }
+      throw new AiApiError(401, 'Ключ не принят.', null, {
+        usage: { promptTokens: 5, completionTokens: 0, totalTokens: 5 },
+      });
+    };
+
+    await expect(
+      generateSkeleton(chat, { topic: 'Python' }, { model: 'test/model', maxAttempts: 3 }),
+    ).rejects.toMatchObject({
+      name: 'AiApiError',
+      status: 401,
+      attempts: 1,
+      usage: { promptTokens: 15, completionTokens: 0, totalTokens: 15 },
+    });
+  });
+
   it('падает после исчерпания попыток и сохраняет ошибки', async () => {
     const chat = vi.fn<ChatFn>(async () => ({ content: 'не JSON' }));
 
@@ -181,6 +234,141 @@ describe('repairCourse', () => {
         cost: 0.002,
       },
     });
+  });
+
+  it('сохраняет usage и число попыток, если после невалидного ответа упал API', async () => {
+    let calls = 0;
+    const chat: ChatFn = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          content: 'не JSON',
+          usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12, cost: 0.001 },
+        };
+      }
+      throw new AiApiError(401, 'Ключ не принят.');
+    };
+
+    await expect(
+      generateSkeleton(chat, { topic: 'Python' }, { model: 'test/model', maxAttempts: 3 }),
+    ).rejects.toMatchObject({
+      name: 'AiApiError',
+      status: 401,
+      attempts: 2,
+      usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12, cost: 0.001 },
+    });
+  });
+});
+
+describe('repairCourseStructure', () => {
+  it('отправляет структуру без материалов и сохраняет готовые уроки', async () => {
+    const original = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    original.modules[0].lessons[1].title = original.modules[0].lessons[0].title;
+    const originalContent = original.modules[0].lessons[1].content;
+    const originalResources = original.modules[0].lessons[1].resources;
+    const candidate = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    candidate.modules[0].lessons[1].content = 'Модель попыталась переписать материал.';
+
+    const calls: ChatMessage[][] = [];
+    const chat: ChatFn = async (options) => {
+      calls.push(options.messages);
+      return { content: JSON.stringify(candidate), usage: { totalTokens: 10 } };
+    };
+
+    const result = await repairCourseStructure(
+      chat,
+      original,
+      [{ path: 'modules[0].lessons[1]', message: 'Урок повторяет название другого урока.' }],
+      { model: 'test/model' },
+    );
+
+    expect(calls[0][1].content).toContain('повторяет название');
+    expect(calls[0][1].content).not.toContain(originalContent);
+    expect(calls[0][1].content).toContain('"content": ""');
+    expect(result.blueprint.modules[0].lessons[1].content).toBe(originalContent);
+    expect(result.blueprint.modules[0].lessons[1].resources).toEqual(originalResources);
+    expect(result.blueprint.modules[0].lessons[0].content).toBe(
+      original.modules[0].lessons[0].content,
+    );
+  });
+
+  it('даёт новому уроку пустой материал, даже если модель его придумала', () => {
+    const candidate = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    candidate.modules[0].lessons.push({
+      title: 'Практика после модуля',
+      type: 'exercise',
+      estimated_minutes: 20,
+      content: 'Придуманный моделью текст.',
+      resources: [],
+    });
+
+    const merged = mergeStructureRepair(demoBlueprint, candidate);
+
+    expect(merged.droppedMaterials).toEqual([]);
+    const added = merged.blueprint.modules[0].lessons.at(-1);
+    expect(added?.title).toBe('Практика после модуля');
+    expect(added?.content).toBe('');
+    expect(added?.resources).toEqual([]);
+  });
+
+  it('не теряет материалы при перестановке и переименовании урока', () => {
+    const original = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    const candidate = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    const lessons = candidate.modules[0].lessons;
+    candidate.modules[0].lessons = [
+      lessons[1],
+      { ...lessons[0], title: 'Переименованный первый урок' },
+      ...lessons.slice(2),
+    ];
+
+    const merged = mergeStructureRepair(original, candidate);
+
+    expect(merged.droppedMaterials).toEqual([]);
+    expect(merged.blueprint.modules[0].lessons).toHaveLength(
+      original.modules[0].lessons.length,
+    );
+    expect(merged.blueprint.modules[0].lessons[1].title).toBe('Переименованный первый урок');
+    expect(merged.blueprint.modules[0].lessons[1].content).toBe(
+      original.modules[0].lessons[0].content,
+    );
+    expect(merged.blueprint.modules[0].lessons[1].resources).toEqual(
+      original.modules[0].lessons[0].resources,
+    );
+  });
+
+  it('защищает от потери урок с тестом и ссылками, даже если текст ещё пустой', () => {
+    const original = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    const lesson = original.modules[0].lessons[0];
+    lesson.content = '';
+    const candidate = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    candidate.modules[0].lessons.shift();
+
+    const merged = mergeStructureRepair(original, candidate);
+
+    expect(lesson.resources.length + (lesson.quiz ? 1 : 0)).toBeGreaterThan(0);
+    expect(merged.droppedMaterials).toContain(lesson.title);
+  });
+
+  it('просит повторить ответ, если модель потеряла урок с материалом', async () => {
+    const broken = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
+    broken.modules[0].lessons.splice(1, 1);
+    let calls = 0;
+    const chat: ChatFn = async () => {
+      calls += 1;
+      return { content: JSON.stringify(calls === 1 ? broken : demoBlueprint) };
+    };
+
+    const result = await repairCourseStructure(
+      chat,
+      demoBlueprint,
+      [{ path: 'modules', message: 'Добавь практику.' }],
+      { model: 'test/model' },
+    );
+
+    expect(calls).toBe(2);
+    expect(result.blueprint.modules[0].lessons).toHaveLength(
+      demoBlueprint.modules[0].lessons.length,
+    );
   });
 });
 
