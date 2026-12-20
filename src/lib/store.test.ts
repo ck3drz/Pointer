@@ -85,4 +85,13 @@ describe('store', () => {
     expect(reloaded?.quiz?.questions.length).toBe(quizLesson?.quiz?.questions.length);
     expect(reloaded?.quiz?.pass_score).toBe(quizLesson?.quiz?.pass_score);
   });
+
+  it('сохраняет аннотации и отбрасывает битые', () => {
+    const storage = memoryStorage();
+    const course = createCourse(demoBlueprint, 'import');
+    const good = { id: 'a1', lessonKey: '0.0', blockIndex: 0, selectedText: 'цикл', startOffset: 0, endOffset: 4, type: 'highlight' as const, createdAt: 1, updatedAt: 1 };
+    const withBroken = { ...emptyProgress(), annotations: [good, { id: 'x' }] as never };
+    saveState({ courses: [course], schedule: {}, progress: { [course.id]: withBroken } }, storage);
+    expect(loadState(storage).progress[course.id].annotations).toEqual([good]);
+  });
 });

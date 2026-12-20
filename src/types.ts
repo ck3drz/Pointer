@@ -1,3 +1,4 @@
+import type { TextAnnotation } from './lib/annotations';
 export const SCHEMA_ID = 'course-blueprint/v1' as const;
 
 export type LessonType =
@@ -72,6 +73,7 @@ export interface CourseProgress {
   doneAt?: Record<string, number>;
   lastOpenedAt?: number;
   term?: CourseTerm;
+  annotations?: TextAnnotation[];
 }
 
 /** Даты в формате YYYY-MM-DD: когда начали курс и когда должны закончить. */

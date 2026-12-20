@@ -349,3 +349,17 @@ details[open] > summary .details-chevron {
     min-width: 0;
   }
 }
+
+/* Аннотации урока: мягкий жёлтый фон, текст остаётся читаемым в обеих темах. */
+.annotation-highlight {
+  background: color-mix(in srgb, #f4d35e 42%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] .annotation-highlight {
+  background: color-mix(in srgb, #f4d35e 26%, transparent);
+}
