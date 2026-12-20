@@ -6,16 +6,25 @@ import {
 } from '../lib/prompt';
 import { CopyButton } from './CopyButton';
 
-type PromptTab = 'skeleton' | 'full';
+export type PromptTab = 'skeleton' | 'full';
 
 export function PromptCard({
   input,
   showCopy = true,
+  tab: controlledTab,
+  onTabChange,
 }: {
   input?: SkeletonPromptInput;
   showCopy?: boolean;
+  tab?: PromptTab;
+  onTabChange?: (tab: PromptTab) => void;
 }) {
-  const [tab, setTab] = useState<PromptTab>('skeleton');
+  const [internalTab, setInternalTab] = useState<PromptTab>('skeleton');
+  const tab = controlledTab ?? internalTab;
+  const selectTab = (next: PromptTab) => {
+    if (controlledTab === undefined) setInternalTab(next);
+    onTabChange?.(next);
+  };
   const text =
     tab === 'skeleton'
       ? buildSkeletonPrompt(input ?? { topic: '' })
@@ -35,12 +44,17 @@ export function PromptCard({
         {showCopy && <CopyButton text={text} label="Скопировать промпт" />}
       </div>
 
-      <div className="mt-4 inline-flex rounded-full border border-line bg-paper/60 p-1">
+      <div
+        role="group"
+        aria-label="Вариант промпта"
+        className="mt-4 inline-flex rounded-full border border-line bg-paper/60 p-1"
+      >
         <button
           type="button"
-          onClick={() => setTab('skeleton')}
+          aria-pressed={tab === 'skeleton'}
+          onClick={() => selectTab('skeleton')}
           className={[
-            'rounded-full px-3 py-1.5 text-xs font-medium transition',
+            'rounded-full px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
             tab === 'skeleton' ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink',
           ].join(' ')}
         >
@@ -48,9 +62,10 @@ export function PromptCard({
         </button>
         <button
           type="button"
-          onClick={() => setTab('full')}
+          aria-pressed={tab === 'full'}
+          onClick={() => selectTab('full')}
           className={[
-            'rounded-full px-3 py-1.5 text-xs font-medium transition',
+            'rounded-full px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
             tab === 'full' ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink',
           ].join(' ')}
         >

@@ -31,6 +31,8 @@ export interface ChatTokenUsage {
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  /** Стоимость запроса в долларах, если провайдер её вернул (например, OpenRouter). */
+  cost?: number;
 }
 
 export type ChatFn = (options: ChatOptions) => Promise<ChatResult>;
@@ -178,9 +180,15 @@ function parseCompletion(value: unknown): ParsedCompletion {
       : promptTokens !== undefined && completionTokens !== undefined
         ? promptTokens + completionTokens
         : undefined;
+  const rawCost = rawUsage?.cost;
+  const cost =
+    typeof rawCost === 'number' && Number.isFinite(rawCost) && rawCost >= 0 ? rawCost : undefined;
   const usage =
-    promptTokens !== undefined || completionTokens !== undefined || totalTokens !== undefined
-      ? { promptTokens, completionTokens, totalTokens }
+    promptTokens !== undefined ||
+    completionTokens !== undefined ||
+    totalTokens !== undefined ||
+    cost !== undefined
+      ? { promptTokens, completionTokens, totalTokens, ...(cost !== undefined ? { cost } : {}) }
       : undefined;
 
   const rootError = value.error;

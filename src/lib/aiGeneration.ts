@@ -41,13 +41,44 @@ export interface BlueprintLesson {
 export class AiGenerationError extends Error {
   readonly issues: ValidationIssue[];
   readonly raw: string;
+  /** Токены, потраченные на неудачные попытки, если провайдер их вернул. */
+  readonly usage?: ChatTokenUsage;
+  readonly attempts?: number;
 
-  constructor(message: string, issues: ValidationIssue[] = [], raw = '') {
+  constructor(
+    message: string,
+    issues: ValidationIssue[] = [],
+    raw = '',
+    details: { usage?: ChatTokenUsage; attempts?: number } = {},
+  ) {
     super(message);
     this.name = 'AiGenerationError';
     this.issues = issues;
     this.raw = raw;
+    this.usage = details.usage;
+    this.attempts = details.attempts;
   }
+}
+
+/** Складывает usage нескольких запросов; незаполненные поля не выдумываются. */
+export function sumUsage(
+  current: ChatTokenUsage | undefined,
+  next: ChatTokenUsage | undefined,
+): ChatTokenUsage | undefined {
+  if (!current) return next;
+  if (!next) return current;
+  const sumField = (left?: number, right?: number) =>
+    left === undefined || right === undefined ? undefined : left + right;
+  const result: ChatTokenUsage = {};
+  const promptTokens = sumField(current.promptTokens, next.promptTokens);
+  const completionTokens = sumField(current.completionTokens, next.completionTokens);
+  const totalTokens = sumField(current.totalTokens, next.totalTokens);
+  const cost = sumField(current.cost, next.cost);
+  if (promptTokens !== undefined) result.promptTokens = promptTokens;
+  if (completionTokens !== undefined) result.completionTokens = completionTokens;
+  if (totalTokens !== undefined) result.totalTokens = totalTokens;
+  if (cost !== undefined) result.cost = cost;
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function aiErrorHint(error: AiApiError): string {
@@ -179,14 +210,29 @@ async function requestWithRepair<T>(
   let current = [...messages];
   let lastIssues: ValidationIssue[] = [];
   let lastRaw = '';
-  let responseCount = 0;
   let usageCount = 0;
   let promptTokens = 0;
   let completionTokens = 0;
   let totalTokens = 0;
+  let cost = 0;
   let promptTokensComplete = true;
   let completionTokensComplete = true;
   let totalTokensComplete = true;
+  let costComplete = true;
+
+  function collectedUsage(): ChatTokenUsage | undefined {
+    if (usageCount === 0) return undefined;
+    const collected: ChatTokenUsage = {};
+    if (promptTokensComplete) collected.promptTokens = promptTokens;
+    if (completionTokensComplete) collected.completionTokens = completionTokens;
+    if (totalTokensComplete) {
+      collected.totalTokens = totalTokens;
+    } else if (promptTokensComplete && completionTokensComplete) {
+      collected.totalTokens = promptTokens + completionTokens;
+    }
+    if (costComplete && cost !== undefined) collected.cost = cost;
+    return Object.keys(collected).length > 0 ? collected : undefined;
+  }
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const response = await chatWithRetry(
@@ -202,7 +248,6 @@ async function requestWithRepair<T>(
     );
 
     lastRaw = response.content;
-    responseCount += 1;
     if (response.usage) {
       usageCount += 1;
       if (response.usage.promptTokens === undefined) promptTokensComplete = false;
@@ -211,26 +256,16 @@ async function requestWithRepair<T>(
       else completionTokens += response.usage.completionTokens;
       if (response.usage.totalTokens === undefined) totalTokensComplete = false;
       else totalTokens += response.usage.totalTokens;
+      if (response.usage.cost === undefined) costComplete = false;
+      else cost += response.usage.cost;
     }
     const parsed = parse(response.content);
     if (parsed.ok) {
-      const usage =
-        responseCount > 0 && responseCount === usageCount
-          ? {
-              ...(promptTokensComplete ? { promptTokens } : {}),
-              ...(completionTokensComplete ? { completionTokens } : {}),
-              ...(totalTokensComplete
-                ? { totalTokens }
-                : promptTokensComplete && completionTokensComplete
-                  ? { totalTokens: promptTokens + completionTokens }
-                  : {}),
-            }
-          : undefined;
       return {
         value: parsed.value,
         warnings: parsed.warnings,
         attempts: attempt,
-        ...(usage && Object.keys(usage).length > 0 ? { usage } : {}),
+        usage: collectedUsage(),
       };
     }
 
@@ -246,6 +281,7 @@ async function requestWithRepair<T>(
     `${label} не удалось получить за ${maxAttempts} попытки. Модель вернула ответ, который не прошёл валидацию.`,
     lastIssues,
     lastRaw,
+    { usage: collectedUsage(), attempts: maxAttempts },
   );
 }
 
