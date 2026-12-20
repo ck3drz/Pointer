@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { chatCompletion } from '../lib/aiApi';
-import { loadAiSettings, resolvedModel } from '../lib/aiSettings';
+import { getAiProvider } from '../lib/aiProviders';
+import { loadAiSettings, resolvedModel, saveAiSettings, type AiSettings } from '../lib/aiSettings';
 import {
   buildAssistantMessages,
   classifyAssistantError,
@@ -14,9 +15,16 @@ interface Entry {
   id: number;
   role: 'user' | 'assistant' | 'error';
   text: string;
+  model?: string;
+  tokens?: number;
 }
 
-/** Контекстный ассистент урока. Работает только по текущему уроку и явно выбранным данным. */
+interface Spent {
+  tokens: number;
+  cost: number;
+}
+
+/** Панель ассистента урока справа: компактная шапка, лента сообщений и поле ввода внизу. */
 export function LessonAssistant({
   courseTitle,
   lesson,
@@ -31,26 +39,35 @@ export function LessonAssistant({
   onClose: () => void;
 }) {
   const online = useOnline();
-  const [settings] = useState(() => loadAiSettings());
+  const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
   const [includeNotes, setIncludeNotes] = useState(false);
   const [selection, setSelection] = useState(selectedText);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
+  const [spent, setSpent] = useState<Spent>({ tokens: 0, cost: 0 });
   const nextId = useRef(1);
   const controllerRef = useRef<AbortController | null>(null);
 
+  const provider = getAiProvider(settings.provider);
+  const model = resolvedModel(settings);
   const hasKey = Boolean(settings.apiKey.trim());
   const sent = describeSentContext({ hasSelection: Boolean(selection.trim()), includeNotes });
 
-  function push(role: Entry['role'], text: string) {
-    setEntries((list) => [...list, { id: nextId.current++, role, text }]);
+  function push(entry: Omit<Entry, 'id'>) {
+    setEntries((list) => [...list, { ...entry, id: nextId.current++ }]);
+  }
+
+  function changeModel(next: string) {
+    const updated = { ...settings, model: next };
+    setSettings(updated);
+    saveAiSettings(updated);
   }
 
   async function send(mode: AssistantMode, text?: string) {
     if (busy) return;
     const label = text?.trim() || QUICK_COMMANDS.find((item) => item.mode === mode)?.label || 'Вопрос';
-    push('user', label);
+    push({ role: 'user', text: label });
     setBusy(true);
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -69,143 +86,180 @@ export function LessonAssistant({
       );
       const result = await chatCompletion(
         { provider: settings.provider, baseUrl: settings.baseUrl, apiKey: settings.apiKey },
-        { model: resolvedModel(settings), messages, signal: controller.signal },
+        { model, messages, signal: controller.signal },
       );
-      push('assistant', result.content.trim() || 'Пустой ответ.');
+      const tokens = result.usage?.totalTokens ?? 0;
+      setSpent((value) => ({ tokens: value.tokens + tokens, cost: value.cost + (result.usage?.cost ?? 0) }));
+      push({ role: 'assistant', text: result.content.trim() || 'Пустой ответ.', model: result.model ?? model, tokens });
     } catch (error) {
-      if (controller.signal.aborted) push('error', 'Запрос остановлен.');
-      else push('error', classifyAssistantError(error, navigator.onLine));
+      if (controller.signal.aborted) push({ role: 'error', text: 'Запрос остановлен.' });
+      else push({ role: 'error', text: classifyAssistantError(error, navigator.onLine) });
     } finally {
       controllerRef.current = null;
       setBusy(false);
     }
   }
 
-  function cancel() {
-    controllerRef.current?.abort();
+  function submitQuestion() {
+    const text = question.trim();
+    if (!text || busy) return;
+    setQuestion('');
+    void send('free_question', text);
   }
 
   return (
-    <aside aria-label="AI-ассистент" className="fixed bottom-0 right-0 top-11 z-40 flex w-full flex-col border-l border-line bg-surface p-5 text-sm sm:w-96">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs text-muted">Вы спрашиваете по уроку</p>
-          <p className="mt-0.5 font-medium text-ink">«{lesson.title}»</p>
+    <aside
+      aria-label="AI-ассистент"
+      className="fixed bottom-0 right-0 top-11 z-40 flex w-full flex-col overflow-hidden border-l border-line bg-surface text-[13px] sm:w-96"
+    >
+      <header className="shrink-0 border-b border-line px-4 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="truncate font-medium text-ink">AI-ассистент</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Свернуть панель AI-ассистента"
+            className="rounded-md px-2 py-1 text-xs text-muted hover:text-ink"
+          >
+            Свернуть
+          </button>
         </div>
-        <button type="button" onClick={onClose} aria-label="Свернуть панель AI-ассистента" className="rounded-lg px-2 py-1 text-xs text-muted hover:text-ink">
-          Свернуть
-        </button>
-      </div>
+        <p className="mt-0.5 truncate text-[11px] text-muted">«{lesson.title}»</p>
+        {hasKey && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+            <label className="flex items-center gap-1.5">
+              <span className="sr-only">Модель</span>
+              <select
+                value={model}
+                disabled={busy}
+                onChange={(event) => changeModel(event.target.value)}
+                className="max-w-[12rem] rounded-md border border-line bg-paper px-1.5 py-0.5 text-[11px] text-ink"
+              >
+                {Array.from(new Set([model, ...provider.models])).map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span>
+              {provider.label} · потрачено {spent.tokens.toLocaleString('ru-RU')} ток.
+              {spent.cost > 0 ? ` · $${spent.cost.toFixed(4)}` : ''}
+            </span>
+          </div>
+        )}
+      </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-      {!hasKey ? (
-        <div className="mt-4 rounded-lg bg-accent-soft p-4">
-          <p className="font-medium text-ink">Подключите своего AI-провайдера</p>
-          <p className="mt-1 text-muted">
-            Поинтер использует ваш API-ключ. Ключ хранится в этом браузере и не передаётся сервису.
-          </p>
-          <a href="#/ai" className="mt-3 inline-block text-accent hover:underline">
-            Подключить ключ
-          </a>
-          <p className="mt-3 text-xs text-muted">Ключ хранится локально в этом браузере. Не вводите его на общем компьютере.</p>
-        </div>
-      ) : (
-        <>
-          <div className="mt-4 space-y-2 rounded-lg border border-line p-3">
-            <p className="text-xs text-muted">AI увидит:</p>
-            <ul className="space-y-1 text-xs text-ink">
-              {sent.map((item) => (
-                <li key={item}>✓ {item}</li>
-              ))}
-            </ul>
-            {selection.trim() && (
-              <div className="rounded-md bg-paper px-2.5 py-2 text-xs text-muted">
-                <span className="text-ink">Выделено:</span> {selection.slice(0, 160)}
-                {selection.length > 160 ? '…' : ''}{' '}
-                <button type="button" onClick={() => setSelection('')} className="text-accent hover:underline">
-                  Убрать
-                </button>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        {!hasKey ? (
+          <div className="rounded-lg bg-accent-soft p-3">
+            <p className="font-medium text-ink">Подключите своего AI-провайдера</p>
+            <p className="mt-1 text-muted">Ключ хранится в этом браузере и не передаётся сервису.</p>
+            <a href="#/ai" className="mt-2 inline-block text-accent hover:underline">
+              Подключить ключ
+            </a>
+            <p className="mt-2 text-[11px] text-muted">Не вводите ключ на общем компьютере.</p>
+          </div>
+        ) : (
+          <>
+            {entries.length === 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_COMMANDS.map((item) => (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    disabled={busy || !online}
+                    onClick={() => void send(item.mode)}
+                    className="rounded-full border border-line px-2.5 py-1 text-[11px] transition hover:border-accent/40 disabled:opacity-50"
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
             )}
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
-              Использовать мои заметки
+
+            <div aria-live="polite" className="space-y-3">
+              {entries.map((entry) =>
+                entry.role === 'user' ? (
+                  <div key={entry.id} className="ml-8 rounded-2xl rounded-br-md bg-accent-soft px-3 py-2 text-ink">
+                    {entry.text}
+                  </div>
+                ) : entry.role === 'error' ? (
+                  <div key={entry.id} className="rounded-lg border border-danger/30 px-3 py-2 text-danger">
+                    {entry.text}
+                  </div>
+                ) : (
+                  <div key={entry.id} className="mr-4">
+                    <p className="whitespace-pre-wrap leading-relaxed text-ink">{entry.text}</p>
+                    {entry.model && (
+                      <p className="mt-1 text-[10px] text-muted">
+                        {entry.model}
+                        {entry.tokens ? ` · ${entry.tokens} ток.` : ''}
+                      </p>
+                    )}
+                  </div>
+                ),
+              )}
+              {busy && <p className="text-[11px] text-muted">Отвечает…</p>}
+            </div>
+          </>
+        )}
+      </div>
+
+      {hasKey && (
+        <div className="shrink-0 border-t border-line px-3 py-3">
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+            <span>AI видит: {sent.join(', ')}</span>
+            {selection.trim() && (
+              <button type="button" onClick={() => setSelection('')} className="text-accent hover:underline">
+                убрать выделение
+              </button>
+            )}
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={includeNotes} onChange={(event) => setIncludeNotes(event.target.checked)} />
+              заметки
             </label>
           </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {QUICK_COMMANDS.map((item) => (
-              <button
-                key={item.mode}
-                type="button"
-                disabled={busy || !online}
-                onClick={() => void send(item.mode)}
-                className="rounded-full border border-line px-3 py-1.5 text-xs transition hover:border-accent/40 disabled:opacity-50"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div aria-live="polite" className="mt-4 space-y-3">
-            {entries.map((entry) => (
-              <div
-                key={entry.id}
-                className={
-                  entry.role === 'user'
-                    ? 'ml-auto max-w-[85%] rounded-lg bg-accent-soft px-3 py-2 text-ink'
-                    : entry.role === 'error'
-                      ? 'rounded-lg border border-danger/30 px-3 py-2 text-danger'
-                      : 'max-w-[92%] whitespace-pre-wrap rounded-lg border border-line px-3 py-2 text-ink'
-                }
-              >
-                {entry.text}
-              </div>
-            ))}
-            {busy && <p className="text-xs text-muted">Отвечает…</p>}
-          </div>
-
           <form
-            className="mt-4 flex items-end gap-2"
+            className="flex items-end gap-2 rounded-2xl border border-line bg-paper px-3 py-2"
             onSubmit={(event) => {
               event.preventDefault();
-              const text = question.trim();
-              if (!text || busy) return;
-              setQuestion('');
-              void send('free_question', text);
+              submitQuestion();
             }}
           >
             <textarea
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  submitQuestion();
+                }
+              }}
               disabled={busy || !online}
-              rows={2}
-              placeholder="Задайте вопрос по этому уроку"
-              className="min-h-10 flex-1 resize-y rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-subtle"
+              rows={1}
+              placeholder="Сообщение"
               aria-label="Вопрос ассистенту"
+              className="max-h-32 min-h-6 flex-1 resize-none bg-transparent py-1 text-[13px] text-ink placeholder:text-subtle focus:outline-none"
             />
             {busy ? (
-              <button type="button" onClick={cancel} className="rounded-lg border border-line px-3 py-2 text-xs">
-                Остановить
+              <button type="button" onClick={() => controllerRef.current?.abort()} className="rounded-full border border-line px-3 py-1 text-[11px]">
+                Стоп
               </button>
             ) : (
               <button
                 type="submit"
                 disabled={!question.trim() || !online}
-                className="rounded-lg bg-accent px-3 py-2 text-xs font-medium text-on-accent disabled:opacity-50"
+                aria-label="Отправить"
+                className="rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-on-accent disabled:opacity-40"
               >
-                Спросить
+                Отправить
               </button>
             )}
           </form>
-          {!online && (
-            <p className="mt-2 text-xs text-muted">
-              AI недоступен без подключения к провайдеру. Курс и заметки по-прежнему доступны.
-            </p>
-          )}
-        </>
+          {!online && <p className="mt-2 text-[11px] text-muted">Нет сети: ассистент недоступен, курс и заметки доступны.</p>}
+        </div>
       )}
-      </div>
     </aside>
   );
 }
