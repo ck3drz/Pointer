@@ -15,6 +15,7 @@ import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { describeSelection, jumpToSelection } from '../lib/annotationDom';
 import type { AssistantSelection } from '../lib/assistant';
+import { assistantChatLessonKey, assistantChatStorageKey } from '../lib/assistantChat';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
 import type { LessonPatch } from '../lib/lessonMaterial';
@@ -43,6 +44,7 @@ interface LessonViewProps {
   onDismissLessonHint: () => void;
   onDismissNoteHint: () => void;
   onDismissNoteConfirmation: () => void;
+  chatOwnerId?: string | null;
 }
 
 export function LessonView({
@@ -60,6 +62,7 @@ export function LessonView({
   onDismissNoteHint,
   onDismissNoteConfirmation,
   onAnnotationsChange,
+  chatOwnerId,
 }: LessonViewProps) {
   const module = course.modules[moduleIndex];
   const lesson = module?.lessons[lessonIndex];
@@ -79,6 +82,8 @@ export function LessonView({
   if (!module || !lesson) return null;
 
   const key = lessonKey(moduleIndex, lessonIndex);
+  const chatStorageKey = assistantChatStorageKey(chatOwnerId ?? null);
+  const chatKey = assistantChatLessonKey(course.id, key);
   const done = Boolean(progress?.done[key]);
   const note = progress?.notes[key] ?? '';
   const stats = courseStats(course, progress);
@@ -278,11 +283,13 @@ export function LessonView({
 
       {assistantOpen && (
         <LessonAssistant
-          key={key}
+          key={`${key}::${chatStorageKey}`}
           courseTitle={course.title}
           lesson={{ title: lesson.title, type: TYPE_LABEL[lesson.type], content: lesson.content }}
           selection={assistantSelection}
           notes={note}
+          chatStorageKey={chatStorageKey}
+          chatKey={chatKey}
           onClose={() => setAssistantOpen(false)}
           onClearSelection={() => setAssistantSelection(null)}
           onJumpToSelection={jumpToProseSelection}
