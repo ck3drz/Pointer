@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Route } from '../types';
 import type { AuthUser } from '../lib/auth';
 import { applyTheme, writeStoredTheme, type ThemeName } from '../lib/theme';
-import { BookIcon, ClockIcon, MoreIcon, PlusIcon, UserIcon } from './Icons';
+import { BookIcon, ClockIcon, MoreIcon, PlusIcon, SparkIcon, UserIcon } from './Icons';
 
 interface MobileNavProps {
   route: Route;
@@ -165,6 +165,17 @@ export function MobileNav({ route, user = null, authEnabled = false, onOpenDemo 
               label={user ? 'Аккаунт' : 'Войти'}
               icon={<UserIcon className="h-5 w-5" />}
             />
+          )}
+          {route.name === 'lesson' && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('assistant:toggle'))}
+              aria-label="AI-ассистент урока"
+              className="flex min-h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] text-muted"
+            >
+              <SparkIcon className="h-5 w-5" />
+              <span>AI</span>
+            </button>
           )}
           <button
             type="button"

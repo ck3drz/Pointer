@@ -11,6 +11,7 @@ import { Quiz } from '../components/Quiz';
 import { ProgressRing } from '../components/Progress';
 import { LessonAssistant } from '../components/LessonAssistant';
 import { AnnotationLayer } from '../components/AnnotationLayer';
+import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
@@ -64,6 +65,11 @@ export function LessonView({
   const primaryRef = useRef<HTMLButtonElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const proseWrapperRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const toggle = () => setAssistantOpen((open) => !open);
+    window.addEventListener('assistant:toggle', toggle);
+    return () => window.removeEventListener('assistant:toggle', toggle);
+  }, []);
   const [assistantSelection, setAssistantSelection] = useState('');
   if (!module || !lesson) return null;
 
@@ -162,7 +168,7 @@ export function LessonView({
   }, [showNoteHint, onDismissNoteHint]);
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+    <div className={`mx-auto max-w-6xl px-5 py-8 sm:px-8 ${assistantOpen ? 'lg:pr-[24rem]' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <a
           href={backHref}
@@ -233,6 +239,17 @@ export function LessonView({
           </button>
         </div>
       </header>
+
+      {!assistantOpen && (
+        <button
+          type="button"
+          onClick={() => setAssistantOpen(true)}
+          aria-label="Открыть AI-ассистента"
+          className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 rounded-l-xl border border-r-0 border-line bg-surface p-2.5 text-accent shadow-sm transition hover:bg-accent-soft lg:block"
+        >
+          <SparkIcon className="h-4 w-4" />
+        </button>
+      )}
 
       {assistantOpen && (
         <LessonAssistant
