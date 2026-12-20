@@ -198,7 +198,7 @@ export function LessonView({
   }, [showNoteHint, onDismissNoteHint]);
 
   return (
-    <div className={`mx-auto max-w-6xl px-5 py-8 sm:px-8 ${assistantOpen ? 'lg:pr-[24rem]' : ''}`}>
+    <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <a
           href={backHref}
