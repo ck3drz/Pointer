@@ -209,6 +209,22 @@ test('отметка урока переживает перезагрузку', 
   await expect(page.getByRole('button', { name: 'Вернуть в работу' })).toBeVisible();
 });
 
+test('иконка копирует код урока в буфер обмена', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/#/demo');
+  await expect(page.getByRole('heading', { name: 'Python за 4 недели' })).toBeVisible();
+
+  await page.getByRole('link', { name: /Как работает Python/ }).first().click();
+  const copy = page.locator('button[data-code-copy]').first();
+  await expect(copy).toHaveAttribute('aria-label', 'Скопировать код');
+  await copy.click();
+  await expect(copy).toHaveAttribute('data-state', 'copied');
+  await expect(copy).toHaveAttribute('aria-label', 'Скопировано');
+
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard).toContain('python --version');
+});
+
 test('глубокая ссылка на урок открывается напрямую', async ({ page }) => {
   await page.goto('/#/demo');
   await expect(page.getByRole('heading', { name: 'Python за 4 недели' })).toBeVisible();
