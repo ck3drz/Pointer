@@ -1,4 +1,5 @@
 import { resolveAnnotation, type TextAnnotation } from './annotations';
+import type { AssistantSelection } from './assistant';
 
 /** Блок урока — прямой потомок отрисованного текста. Возвращает null, если выделение выходит за блок. */
 function blockOf(root: HTMLElement, node: Node): Element | null {
@@ -59,19 +60,21 @@ function wrapRange(block: Element, start: number, end: number, makeMark: () => H
   }
 }
 
+function unwrapMark(mark: Element): void {
+  const parent = mark.parentNode;
+  if (!parent) return;
+  while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+  parent.removeChild(mark);
+  parent.normalize();
+}
+
 /** Снимает прошлую подсветку и накладывает аннотации заново. Фрагменты, которые нельзя найти, пропускаются. */
 export function applyAnnotationMarks(
   root: HTMLElement,
   annotations: TextAnnotation[],
   makeMark: (annotation: TextAnnotation) => HTMLElement,
 ): number {
-  root.querySelectorAll('mark[data-annotation-id]').forEach((mark) => {
-    const parent = mark.parentNode;
-    if (!parent) return;
-    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
-    parent.removeChild(mark);
-    parent.normalize();
-  });
+  root.querySelectorAll('mark[data-annotation-id]').forEach(unwrapMark);
 
   const blocks = Array.from(root.children);
   let unresolved = 0;
@@ -89,4 +92,99 @@ export function applyAnnotationMarks(
     wrapRange(block, anchor.startOffset, anchor.endOffset, () => makeMark(annotation));
   }
   return unresolved;
+}
+
+const JUMP_HIGHLIGHT_MS = 2600;
+const jumpTimers = new WeakMap<HTMLElement, number>();
+
+function clearJumpHighlights(root: HTMLElement): void {
+  root.querySelectorAll('mark[data-jump-highlight]').forEach(unwrapMark);
+}
+
+/** Временно подсвечивает диапазон и возвращает созданные элементы подсветки. */
+function markRange(block: Element, start: number, end: number): HTMLElement[] {
+  const marks: HTMLElement[] = [];
+  wrapRange(block, start, end, () => {
+    const mark = document.createElement('mark');
+    mark.className = 'annotation-highlight jump-highlight';
+    mark.dataset.jumpHighlight = 'true';
+    mark.tabIndex = -1;
+    marks.push(mark);
+    return mark;
+  });
+  return marks;
+}
+
+/**
+ * Переход из цитаты в чате к выделенному фрагменту урока: прокручивает к нему,
+ * временно подсвечивает и снимает подсветку. Сначала пробует точный якорь
+ * (блок и смещения), затем ищет текст по блокам урока.
+ */
+export function jumpToSelection(root: HTMLElement, selection: AssistantSelection): boolean {
+  const raw = selection.selectedText;
+  const needle = raw.trim();
+  if (!needle) return false;
+
+  const previousTimer = jumpTimers.get(root);
+  if (previousTimer !== undefined) {
+    window.clearTimeout(previousTimer);
+    jumpTimers.delete(root);
+  }
+  clearJumpHighlights(root);
+
+  const blocks = Array.from(root.children);
+  let block: Element | undefined;
+  let start = -1;
+  let end = -1;
+
+  if (
+    selection.blockIndex !== undefined &&
+    selection.startOffset !== undefined &&
+    selection.endOffset !== undefined
+  ) {
+    const candidate = blocks[selection.blockIndex];
+    const candidateText = candidate?.textContent ?? '';
+    const slice = candidate ? candidateText.slice(selection.startOffset, selection.endOffset) : '';
+    if (candidate && slice && (slice === raw || slice.trim() === needle)) {
+      block = candidate;
+      start = selection.startOffset;
+      end = selection.endOffset;
+    } else if (candidate) {
+      const index = candidateText.indexOf(raw);
+      if (index !== -1) {
+        block = candidate;
+        start = index;
+        end = index + raw.length;
+      }
+    }
+  }
+
+  if (!block) {
+    for (const candidate of blocks) {
+      const candidateText = candidate.textContent ?? '';
+      const index = candidateText.indexOf(needle);
+      if (index !== -1) {
+        block = candidate;
+        start = index;
+        end = index + needle.length;
+        break;
+      }
+    }
+  }
+
+  if (!block) return false;
+
+  const marks = markRange(block, start, end);
+  if (marks.length === 0) return false;
+
+  const first = marks[0];
+  first.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  first.focus?.({ preventScroll: true });
+
+  const timer = window.setTimeout(() => {
+    clearJumpHighlights(root);
+    jumpTimers.delete(root);
+  }, JUMP_HIGHLIGHT_MS);
+  jumpTimers.set(root, timer);
+  return true;
 }

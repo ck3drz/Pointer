@@ -31,7 +31,7 @@ export function AnnotationLayer({
   lessonKey: string;
   annotations: TextAnnotation[];
   onChange: (next: TextAnnotation[]) => void;
-  onAskAi: (text: string) => void;
+  onAskAi: (selection: SelectionInfo) => void;
 }) {
   const [toolbar, setToolbar] = useState<{ top: number; left: number; selection: SelectionInfo } | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -185,7 +185,7 @@ export function AnnotationLayer({
           className="fixed z-50 flex -translate-x-1/2 gap-1.5 rounded-full border border-line bg-surface p-1 shadow-lg"
           style={{ top: Math.max(toolbar.top, 8), left: toolbar.left }}
         >
-          <button type="button" className={btn} aria-label="Спросить AI по выделенному тексту" onClick={() => { onAskAi(toolbar.selection.selectedText); clearBrowserSelection(); }}>
+          <button type="button" className={btn} aria-label="Спросить AI по выделенному тексту" onClick={() => { onAskAi(toolbar.selection); clearBrowserSelection(); }}>
             Спросить AI
           </button>
           <button type="button" className={btn} aria-label="Добавить заметку к выделенному тексту" onClick={() => openNote(toolbar.selection)}>
@@ -229,7 +229,7 @@ export function AnnotationLayer({
             <button type="button" className={btn} onClick={() => { setDraft(panel.annotation.noteText ?? ''); setPanel({ kind: 'note', selection: { blockIndex: panel.annotation.blockIndex, startOffset: panel.annotation.startOffset, endOffset: panel.annotation.endOffset, selectedText: panel.annotation.selectedText }, existing: panel.annotation }); }}>
               Редактировать
             </button>
-            <button type="button" className={btn} onClick={() => onAskAi(panel.annotation.selectedText)}>
+            <button type="button" className={btn} onClick={() => onAskAi({ blockIndex: panel.annotation.blockIndex, startOffset: panel.annotation.startOffset, endOffset: panel.annotation.endOffset, selectedText: panel.annotation.selectedText })}>
               Спросить AI по выделению
             </button>
             <button type="button" className={btn} onClick={() => { onChange(removeAnnotation(annotations, panel.annotation.id)); setPanel(null); }}>

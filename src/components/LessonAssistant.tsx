@@ -6,15 +6,20 @@ import {
   buildAssistantMessages,
   classifyAssistantError,
   describeSentContext,
+  quotePreview,
   QUICK_COMMANDS,
   type AssistantMode,
+  type AssistantSelection,
 } from '../lib/assistant';
 import { useOnline } from '../lib/useOnline';
+import { Markdown } from './Markdown';
+import { CloseIcon } from './Icons';
 
 interface Entry {
   id: number;
   role: 'user' | 'assistant' | 'error';
   text: string;
+  quote?: AssistantSelection;
   model?: string;
   tokens?: number;
 }
@@ -24,24 +29,72 @@ interface Spent {
   cost: number;
 }
 
+/** Цитата выделенного фрагмента в духе ответа в мессенджере: источник, превью и крестик. */
+function SelectionQuote({
+  selection,
+  lessonTitle,
+  onJump,
+  onClear,
+  className = '',
+}: {
+  selection: AssistantSelection;
+  lessonTitle: string;
+  onJump: (selection: AssistantSelection) => void;
+  onClear?: () => void;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`flex items-stretch gap-2 rounded-lg border-l-2 border-accent bg-paper py-1.5 pl-2.5 pr-1 ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onJump(selection)}
+        title="Перейти к фрагменту в уроке"
+        className="min-w-0 flex-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+      >
+        <span className="block truncate text-[11px] font-medium leading-tight text-accent">
+          Фрагмент урока · {lessonTitle}
+        </span>
+        <span className="mt-0.5 block truncate text-[13px] leading-snug text-ink">
+          {quotePreview(selection.selectedText)}
+        </span>
+      </button>
+      {onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Убрать выделение"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-muted transition hover:bg-accent-soft hover:text-ink"
+        >
+          <CloseIcon className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Панель ассистента урока справа: компактная шапка, лента сообщений и поле ввода внизу. */
 export function LessonAssistant({
   courseTitle,
   lesson,
-  selectedText,
+  selection,
   notes,
   onClose,
+  onClearSelection,
+  onJumpToSelection,
 }: {
   courseTitle: string;
   lesson: { title: string; type: string; content: string };
-  selectedText: string;
+  selection: AssistantSelection | null;
   notes: string;
   onClose: () => void;
+  onClearSelection: () => void;
+  onJumpToSelection: (selection: AssistantSelection) => void;
 }) {
   const online = useOnline();
   const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
   const [includeNotes, setIncludeNotes] = useState(false);
-  const [selection, setSelection] = useState(selectedText);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,7 +105,8 @@ export function LessonAssistant({
   const provider = getAiProvider(settings.provider);
   const model = resolvedModel(settings);
   const hasKey = Boolean(settings.apiKey.trim());
-  const sent = describeSentContext({ hasSelection: Boolean(selection.trim()), includeNotes });
+  const hasSelection = Boolean(selection?.selectedText.trim());
+  const sent = describeSentContext({ hasSelection, includeNotes });
 
   function push(entry: Omit<Entry, 'id'>) {
     setEntries((list) => [...list, { ...entry, id: nextId.current++ }]);
@@ -67,7 +121,8 @@ export function LessonAssistant({
   async function send(mode: AssistantMode, text?: string) {
     if (busy) return;
     const label = text?.trim() || QUICK_COMMANDS.find((item) => item.mode === mode)?.label || 'Вопрос';
-    push({ role: 'user', text: label });
+    const attached = selection ?? undefined;
+    push({ role: 'user', text: label, quote: attached });
     setBusy(true);
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -79,7 +134,7 @@ export function LessonAssistant({
           lessonTitle: lesson.title,
           lessonType: lesson.type,
           lessonContent: lesson.content,
-          selectedText: selection,
+          selectedText: selection?.selectedText,
           notes: includeNotes ? notes : undefined,
         },
         mode === 'free_question' ? text : undefined,
@@ -181,8 +236,17 @@ export function LessonAssistant({
             <div aria-live="polite" className="space-y-3">
               {entries.map((entry) =>
                 entry.role === 'user' ? (
-                  <div key={entry.id} className="ml-8 rounded-2xl rounded-br-md bg-accent-soft px-3 py-2 text-ink">
-                    {entry.text}
+                  <div key={entry.id} className="ml-8 space-y-1">
+                    {entry.quote && (
+                      <SelectionQuote
+                        selection={entry.quote}
+                        lessonTitle={lesson.title}
+                        onJump={onJumpToSelection}
+                      />
+                    )}
+                    <div className="rounded-2xl rounded-br-md bg-accent-soft px-3 py-2 text-ink">
+                      {entry.text}
+                    </div>
                   </div>
                 ) : entry.role === 'error' ? (
                   <div key={entry.id} className="rounded-lg border border-danger/30 px-3 py-2 text-danger">
@@ -190,7 +254,7 @@ export function LessonAssistant({
                   </div>
                 ) : (
                   <div key={entry.id} className="mr-4">
-                    <p className="whitespace-pre-wrap leading-relaxed text-ink">{entry.text}</p>
+                    <Markdown source={entry.text} className="assistant-prose" />
                     {entry.model && (
                       <p className="mt-1 text-[10px] text-muted">
                         {entry.model}
@@ -210,16 +274,20 @@ export function LessonAssistant({
         <div className="shrink-0 border-t border-line px-3 py-3">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
             <span>AI видит: {sent.join(', ')}</span>
-            {selection.trim() && (
-              <button type="button" onClick={() => setSelection('')} className="text-accent hover:underline">
-                убрать выделение
-              </button>
-            )}
             <label className="flex items-center gap-1">
               <input type="checkbox" checked={includeNotes} onChange={(event) => setIncludeNotes(event.target.checked)} />
               заметки
             </label>
           </div>
+          {selection && selection.selectedText.trim() && (
+            <SelectionQuote
+              selection={selection}
+              lessonTitle={lesson.title}
+              onJump={onJumpToSelection}
+              onClear={onClearSelection}
+              className="mb-2"
+            />
+          )}
           <form
             className="flex items-end gap-2 rounded-2xl border border-line bg-paper px-3 py-2"
             onSubmit={(event) => {
