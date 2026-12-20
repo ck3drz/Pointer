@@ -127,12 +127,28 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
 export function MobileNav({ route, user = null, authEnabled = false, onOpenDemo }: MobileNavProps) {
   const [open, setOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const inLibrary = route.name === 'library' || route.name === 'course' || route.name === 'lesson';
   const inImport = route.name === 'import' || route.name === 'ai';
   const inAccount = route.name === 'account' || route.name === 'login';
+  const hideDock = assistantOpen && route.name === 'lesson';
+
+  useEffect(() => {
+    function onAssistantState(event: Event) {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      setAssistantOpen(Boolean(detail?.open));
+    }
+    window.addEventListener('assistant:state', onAssistantState);
+    return () => window.removeEventListener('assistant:state', onAssistantState);
+  }, []);
+
+  useEffect(() => {
+    if (route.name !== 'lesson') setAssistantOpen(false);
+  }, [route.name]);
 
   return (
     <>
+      {!hideDock && (
       <nav
         aria-label="Нижняя навигация"
         className="fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 mx-auto max-w-md rounded-full border border-line bg-surface shadow-[0_8px_24px_-12px_rgba(17,17,17,0.35)] md:hidden"
@@ -189,6 +205,7 @@ export function MobileNav({ route, user = null, authEnabled = false, onOpenDemo 
           </button>
         </div>
       </nav>
+      )}
       {open && <MoreSheet onClose={() => setOpen(false)} />}
       {addOpen && <AddSheet onClose={() => setAddOpen(false)} onOpenDemo={onOpenDemo} />}
     </>

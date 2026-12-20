@@ -85,6 +85,16 @@ export function LessonView({
     return () => window.removeEventListener('assistant:toggle', toggle);
   }, []);
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('assistant:state', { detail: { open: assistantOpen } }),
+    );
+    return () => {
+      if (assistantOpen) {
+        window.dispatchEvent(new CustomEvent('assistant:state', { detail: { open: false } }));
+      }
+    };
+  }, [assistantOpen]);
+  useEffect(() => {
     if (action !== 'ask-ai') return;
     setAssistantOpen(true);
     const pending = consumePendingAiSelection();
