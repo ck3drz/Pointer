@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   annotationsForLesson,
   createAnnotation,
+  overlappingHighlights,
   removeAnnotation,
   resolveAnnotation,
   sanitizeAnnotations,
@@ -35,6 +36,37 @@ describe('аннотации урока', () => {
   it('фильтрует аннотации по уроку', () => {
     const elsewhere: TextAnnotation = { ...base, id: 'a3', lessonKey: '1.0' };
     expect(annotationsForLesson([base, elsewhere], '0.1')).toEqual([base]);
+  });
+});
+
+describe('overlappingHighlights', () => {
+  it('находит подсвеченный фрагмент, пересекающийся с диапазоном', () => {
+    const note: TextAnnotation = { ...base, id: 'n1', type: 'note', noteText: 'заметка' };
+    const result = overlappingHighlights([base, note], '0.1', {
+      blockIndex: 2,
+      startOffset: 5,
+      endOffset: 10,
+    });
+    expect(result.map((item) => item.id)).toEqual(['a1']);
+  });
+
+  it('находит выделение, полностью содержащее диапазон', () => {
+    const result = overlappingHighlights([base], '0.1', {
+      blockIndex: 2,
+      startOffset: 5,
+      endOffset: 6,
+    });
+    expect(result.map((item) => item.id)).toEqual(['a1']);
+  });
+
+  it('не считает пересечением касание границ, другой блок, урок или тип', () => {
+    const range = { blockIndex: 2, startOffset: 4, endOffset: 7 };
+    expect(overlappingHighlights([base], '0.1', { ...range, startOffset: 7, endOffset: 9 })).toEqual([]);
+    expect(overlappingHighlights([base], '0.1', { ...range, endOffset: 4 })).toEqual([]);
+    expect(overlappingHighlights([base], '0.1', { ...range, blockIndex: 3 })).toEqual([]);
+    expect(overlappingHighlights([base], '1.0', range)).toEqual([]);
+    const note: TextAnnotation = { ...base, id: 'n1', type: 'note', noteText: 'заметка' };
+    expect(overlappingHighlights([note], '0.1', range)).toEqual([]);
   });
 });
 
