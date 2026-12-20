@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chatCompletion } from '../lib/aiApi';
 import { getAiProvider } from '../lib/aiProviders';
 import { loadAiSettings, resolvedModel, saveAiSettings, type AiSettings } from '../lib/aiSettings';
@@ -12,17 +12,15 @@ import {
   type AssistantSelection,
 } from '../lib/assistant';
 import { useOnline } from '../lib/useOnline';
+import {
+  clearChatEntries,
+  createChatEntryId,
+  loadChatEntries,
+  saveChatEntries,
+  type ChatEntry,
+} from '../lib/assistantChat';
 import { Markdown } from './Markdown';
 import { CloseIcon } from './Icons';
-
-interface Entry {
-  id: number;
-  role: 'user' | 'assistant' | 'error';
-  text: string;
-  quote?: AssistantSelection;
-  model?: string;
-  tokens?: number;
-}
 
 interface Spent {
   tokens: number;
@@ -80,6 +78,8 @@ export function LessonAssistant({
   lesson,
   selection,
   notes,
+  chatStorageKey,
+  chatKey,
   onClose,
   onClearSelection,
   onJumpToSelection,
@@ -88,6 +88,8 @@ export function LessonAssistant({
   lesson: { title: string; type: string; content: string };
   selection: AssistantSelection | null;
   notes: string;
+  chatStorageKey: string;
+  chatKey: string;
   onClose: () => void;
   onClearSelection: () => void;
   onJumpToSelection: (selection: AssistantSelection) => void;
@@ -95,12 +97,20 @@ export function LessonAssistant({
   const online = useOnline();
   const [settings, setSettings] = useState<AiSettings>(() => loadAiSettings());
   const [includeNotes, setIncludeNotes] = useState(false);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<ChatEntry[]>(() => loadChatEntries(chatStorageKey, chatKey));
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [spent, setSpent] = useState<Spent>({ tokens: 0, cost: 0 });
-  const nextId = useRef(1);
+  const hydratedRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      return;
+    }
+    saveChatEntries(chatStorageKey, chatKey, entries);
+  }, [chatStorageKey, chatKey, entries]);
 
   const provider = getAiProvider(settings.provider);
   const model = resolvedModel(settings);
@@ -108,8 +118,8 @@ export function LessonAssistant({
   const hasSelection = Boolean(selection?.selectedText.trim());
   const sent = describeSentContext({ hasSelection, includeNotes });
 
-  function push(entry: Omit<Entry, 'id'>) {
-    setEntries((list) => [...list, { ...entry, id: nextId.current++ }]);
+  function push(entry: Omit<ChatEntry, 'id'>) {
+    setEntries((list) => [...list, { ...entry, id: createChatEntryId() }]);
   }
 
   function changeModel(next: string) {
@@ -160,6 +170,11 @@ export function LessonAssistant({
     if (!text || busy) return;
     setQuestion('');
     void send('free_question', text);
+  }
+
+  function clearHistory() {
+    setEntries([]);
+    clearChatEntries(chatStorageKey, chatKey);
   }
 
   return (
@@ -278,6 +293,11 @@ export function LessonAssistant({
               <input type="checkbox" checked={includeNotes} onChange={(event) => setIncludeNotes(event.target.checked)} />
               заметки
             </label>
+            {entries.length > 0 && (
+              <button type="button" onClick={clearHistory} className="text-accent hover:underline">
+                Очистить историю
+              </button>
+            )}
           </div>
           {selection && selection.selectedText.trim() && (
             <SelectionQuote

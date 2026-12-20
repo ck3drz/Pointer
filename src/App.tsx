@@ -837,6 +837,7 @@ export default function App() {
               progress={progressFor(lessonCourse.id)}
               moduleIndex={lessonRoute.moduleIndex}
               lessonIndex={lessonRoute.lessonIndex}
+              chatOwnerId={activeUserId}
               onToggleDone={(key, done) => handleToggleDone(lessonCourse.id, key, done)}
               onNoteChange={(key, note) => handleNoteChange(lessonCourse.id, key, note)}
             onAnnotationsChange={(key, next) => handleAnnotationsChange(lessonCourse.id, key, next)}
