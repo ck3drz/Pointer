@@ -26,10 +26,11 @@ import {
 import {
   dismissMigrationNotice,
   getActiveAiConfig,
+  listAiProfiles,
   loadPreferencesState,
+  setActiveAiProvider,
 } from '../lib/aiSettings';
-import { getAiProvider } from '../lib/aiProviders';
-import { accountAiHref } from '../lib/routes';
+import { getAiProvider, type AiProviderId } from '../lib/aiProviders';
 import {
   AiApiError,
   chatCompletion,
@@ -51,6 +52,7 @@ import {
 } from '../components/Icons';
 import { CourseDescriptionForm } from '../components/CourseDescriptionForm';
 import { CopyButton } from '../components/CopyButton';
+import { AiProviderPicker } from '../components/AiProviderPicker';
 
 interface AiGenerateViewProps {
   onImport: (
@@ -153,10 +155,9 @@ export function AiGenerateView({
   courseDescription,
   onCourseDescriptionChange,
 }: AiGenerateViewProps) {
-  const aiConfig = getActiveAiConfig();
+  const [aiConfig, setAiConfig] = useState(() => getActiveAiConfig());
+  const profiles = listAiProfiles();
   const provider = aiConfig.provider ? getAiProvider(aiConfig.provider) : null;
-  const activeModel = aiConfig.model;
-  const aiConnected = aiConfig.connected && aiConfig.provider !== null;
   const [migrationNotice, setMigrationNotice] = useState(
     () => loadPreferencesState().migrationNotice,
   );
@@ -240,6 +241,11 @@ export function AiGenerateView({
 
   function abortGeneration() {
     abortRef.current?.abort();
+  }
+
+  function handleProviderSelect(providerId: AiProviderId) {
+    setActiveAiProvider(providerId);
+    setAiConfig(getActiveAiConfig());
   }
 
   function startGenerationMetrics() {
@@ -719,75 +725,39 @@ export function AiGenerateView({
 </>
       )}
 
-      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="contents">
-          <section className="order-5 rounded-xl border border-line bg-surface p-5 sm:p-6 lg:order-none lg:col-start-2 lg:row-start-1">
-            {migrationNotice && (
-              <div
-                role="status"
-                className="mb-4 rounded-xl border border-accent/30 bg-accent-soft/35 p-3 text-xs leading-relaxed"
-              >
-                <p className="font-medium text-ink">Настройки AI перенесены в аккаунт</p>
-                <p className="mt-1 text-muted">
-                  Теперь один провайдер используется для генерации курсов и AI-ассистента.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dismissMigrationNotice();
-                    setMigrationNotice(false);
-                  }}
-                  className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 py-1.5 font-medium text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                >
-                  Понятно
-                </button>
-              </div>
-            )}
-            {aiConnected && provider ? (
-              <>
-                <p className="text-[10px] text-muted">Используется</p>
-                <h2 className="mt-1 break-words font-display text-xl leading-snug">
-                  {provider.label} · {activeModel}
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-muted">
-                  Один активный профиль используется для генерации курсов, материалов уроков и
-                  AI-ассистента.
-                </p>
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <a
-                    href={accountAiHref('/ai')}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-4 py-2 text-xs font-medium text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                  >
-                    Изменить в настройках аккаунта
-                  </a>
-                  {provider?.keysUrl && (
-                    <a
-                      href={provider.keysUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-accent hover:underline"
-                    >
-                      Ключ {provider.label}
-                    </a>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 className="font-display text-xl">AI-провайдер не подключён</h2>
-                <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
-                  Подключите ключ в настройках аккаунта, чтобы создавать курсы и материалы уроков.
-                </p>
-                <a
-                  href={accountAiHref('/ai')}
-                  className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-                >
-                  Открыть настройки AI
-                </a>
-              </>
-            )}
-          </section>
+      <div className="mx-auto mt-8 max-w-4xl space-y-5">
+        {migrationNotice && (
+          <div
+            role="status"
+            className="rounded-xl border border-accent/30 bg-accent-soft/35 p-3 text-xs leading-relaxed"
+          >
+            <p className="font-medium text-ink">Настройки AI перенесены в аккаунт</p>
+            <p className="mt-1 text-muted">
+              Теперь один провайдер используется для генерации курсов и AI-ассистента.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                dismissMigrationNotice();
+                setMigrationNotice(false);
+              }}
+              className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 py-1.5 font-medium text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Понятно
+            </button>
+          </div>
+        )}
 
+        <div className="flex justify-end">
+          <AiProviderPicker
+            active={aiConfig}
+            profiles={profiles}
+            onSelect={handleProviderSelect}
+            returnTo="/ai"
+          />
+        </div>
+
+        <div className="space-y-5">
           <CourseDescriptionForm
             value={courseDescription}
             onChange={onCourseDescriptionChange}
@@ -833,49 +803,6 @@ export function AiGenerateView({
               <CloseIcon className="h-3.5 w-3.5" />
               Остановить генерацию
             </button>
-          )}
-        </div>
-
-        <div className="order-4 space-y-5 lg:order-none lg:col-start-2 lg:row-start-2">
-          {!blueprint && (
-            <section
-              className="rounded-xl border border-line bg-surface p-5 sm:p-6"
-            >
-              <h2 className="font-display text-xl">Как это работает</h2>
-              <ol className="mt-4 space-y-4 text-sm leading-relaxed text-muted">
-                <li className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
-                    1
-                  </span>
-                  <span>
-                    Модель возвращает каркас: модули, уроки, типы и длительности. поинтер
-                    проверяет его тем же валидатором, что и ручной импорт.
-                  </span>
-                </li>
-                <li className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
-                    2
-                  </span>
-                  <span>
-                    Материалы генерируются по одному уроку. Если модель ошиблась, запрос повторяется
-                    с текстом ошибок валидатора.
-                  </span>
-                </li>
-                <li className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
-                    3
-                  </span>
-                  <span>
-                    Готовый черновик импортируется как обычный курс. Дальше работают прогресс,
-                    заметки, тесты и календарь.
-                  </span>
-                </li>
-              </ol>
-              <p className="mt-4 rounded-xl border border-line bg-paper/60 px-3 py-2 text-[11px] leading-relaxed text-muted">
-                Совет: для бесплатных моделей начните с каркаса и 3–5 уроков. Полный курс можно
-                дособрать позже — готовые уроки останутся в черновике, пока открыта вкладка.
-              </p>
-            </section>
           )}
 
           {message && (
@@ -1250,6 +1177,47 @@ export function AiGenerateView({
             </section>
           )}
         </div>
+
+          {!blueprint && (
+            <section
+              className="rounded-xl border border-line bg-surface p-5 sm:p-6"
+            >
+              <h2 className="font-display text-xl">Как это работает</h2>
+              <ol className="mt-4 space-y-4 text-sm leading-relaxed text-muted">
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
+                    1
+                  </span>
+                  <span>
+                    Модель возвращает каркас: модули, уроки, типы и длительности. поинтер
+                    проверяет его тем же валидатором, что и ручной импорт.
+                  </span>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
+                    2
+                  </span>
+                  <span>
+                    Материалы генерируются по одному уроку. Если модель ошиблась, запрос повторяется
+                    с текстом ошибок валидатора.
+                  </span>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-medium text-accent">
+                    3
+                  </span>
+                  <span>
+                    Готовый черновик импортируется как обычный курс. Дальше работают прогресс,
+                    заметки, тесты и календарь.
+                  </span>
+                </li>
+              </ol>
+              <p className="mt-4 rounded-xl border border-line bg-paper/60 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                Совет: для бесплатных моделей начните с каркаса и 3–5 уроков. Полный курс можно
+                дособрать позже — готовые уроки останутся в черновике, пока открыта вкладка.
+              </p>
+            </section>
+          )}
       </div>
     </div>
   );

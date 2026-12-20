@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demoBlueprint } from '../src/data/demo';
-import { seedAiProfile } from './ai-helpers';
+import { AI_PREFERENCES_KEY, AI_SECRETS_KEY, seedAiProfile } from './ai-helpers';
 
 test('AI-провайдер настраивается в аккаунте и переживает перезагрузку', async ({ page }) => {
   await page.goto('/#/account/ai');
@@ -381,7 +381,90 @@ test('пакетная генерация просит подтверждени�
   );
 });
 
-test('на мобильном результат генерации показывается раньше настроек', async ({ page }) => {
+test('без сохранённых провайдеров попап ведёт в настройки AI', async ({ page }) => {
+  await page.goto('/#/ai');
+  const picker = page.getByRole('button', { name: /Провайдер:/ });
+  await expect(picker).toContainText('Не выбран');
+  await picker.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Выбор AI-провайдера' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('На аккаунте пока нет сохранённых AI-провайдеров.');
+  await expect(dialog.getByRole('link', { name: 'Открыть настройки AI' })).toHaveAttribute(
+    'href',
+    /#\/account\/ai\?returnTo=%2Fai/,
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(picker).toBeFocused();
+});
+
+test('попап выбора провайдера переключает профиль и ведёт в настройки', async ({ page }) => {
+  await page.addInitScript(
+    ({ prefsKey, secretsKey }) => {
+      localStorage.setItem(
+        prefsKey,
+        JSON.stringify({
+          version: 2,
+          activeProvider: 'openrouter',
+          profiles: [
+            {
+              provider: 'openrouter',
+              model: 'google/gemma-4-31b-it:free',
+              updatedAt: '2026-12-20T10:00:00.000Z',
+            },
+            {
+              provider: 'openai',
+              model: 'gpt-4.1-mini',
+              updatedAt: '2026-12-20T10:00:00.000Z',
+            },
+          ],
+          migrationNotice: false,
+        }),
+      );
+      localStorage.setItem(
+        secretsKey,
+        JSON.stringify({
+          version: 2,
+          secrets: [
+            { provider: 'openrouter', apiKey: 'sk-or-test' },
+            { provider: 'openai', apiKey: 'sk-openai-test' },
+          ],
+        }),
+      );
+    },
+    { prefsKey: AI_PREFERENCES_KEY, secretsKey: AI_SECRETS_KEY },
+  );
+  await page.goto('/#/ai');
+
+  const picker = page.getByRole('button', { name: /Провайдер:/ });
+  await expect(picker).toContainText('OpenRouter · google/gemma-4-31b-it:free');
+  await picker.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Выбор AI-провайдера' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /OpenRouter/ })).toBeVisible();
+  await dialog.getByRole('button', { name: /OpenAI/ }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(picker).toContainText('OpenAI · gpt-4.1-mini');
+  const activeProvider = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? '{}').activeProvider,
+    AI_PREFERENCES_KEY,
+  );
+  expect(activeProvider).toBe('openai');
+
+  await picker.click();
+  await expect(dialog.getByRole('link', { name: 'Настроить AI в аккаунте' })).toHaveAttribute(
+    'href',
+    /#\/account\/ai\?returnTo=%2Fai/,
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(picker).toBeFocused();
+});
+
+test('на мобильном форма создания курса занимает основной поток, а выбор провайдера компактен', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const cors = {
     'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
@@ -405,16 +488,24 @@ test('на мобильном результат генерации показы
 
   await seedAiProfile(page);
   await page.goto('/#/ai');
+  const picker = page.getByRole('button', { name: /Провайдер:/ });
+  await expect(picker).toBeVisible();
+  await expect(picker).toContainText('OpenRouter ·');
+  const pickerBox = await picker.boundingBox();
+  expect(pickerBox).not.toBeNull();
+  expect(pickerBox!.height).toBeLessThan(56);
+
   await page.getByLabel('Тема').fill('Python');
   await page.getByRole('button', { name: 'Сгенерировать каркас' }).click();
   await expect(page.getByRole('heading', { name: 'Структура готова' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
 
+  const pickerBoxTop = await picker.boundingBox();
   const formBox = await page.getByRole('heading', { name: 'Что за курс' }).boundingBox();
   const resultBox = await page.getByRole('heading', { name: 'Структура готова' }).boundingBox();
-  const settingsBox = await page.getByRole('heading', { name: /OpenRouter ·/ }).boundingBox();
+  expect(pickerBoxTop).not.toBeNull();
   expect(formBox).not.toBeNull();
   expect(resultBox).not.toBeNull();
-  expect(settingsBox).not.toBeNull();
+  expect(pickerBoxTop!.y).toBeLessThan(formBox!.y);
   expect(formBox!.y).toBeLessThan(resultBox!.y);
-  expect(resultBox!.y).toBeLessThan(settingsBox!.y);
 });
