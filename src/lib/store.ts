@@ -1,3 +1,4 @@
+import { sanitizeAnnotations } from './annotations';
 import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, CustomBlock, Quiz, QuizResult } from '../types';
 
 export const STORAGE_KEY = 'pointer/state/v1';
@@ -55,6 +56,8 @@ function normalizeProgress(value: unknown): CourseProgress {
       if (typeof timestamp === 'number') progress.doneAt[key] = timestamp;
     }
   }
+  const annotations = sanitizeAnnotations(value.annotations);
+  if (annotations.length > 0) progress.annotations = annotations;
   if (isRecord(value.term)) {
     const { start, deadline } = value.term;
     const iso = /^\d{4}-\d{2}-\d{2}$/;

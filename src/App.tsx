@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { TextAnnotation } from './lib/annotations';
 import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, Route } from './types';
 import { createCourse, emptyProgress, loadState, saveState, touchCourse } from './lib/store';
 import { accountStateKey, loadAccountState } from './lib/syncStorage';
@@ -438,6 +439,13 @@ export default function App() {
     if (done) advanceOnboarding('complete-lesson');
   }
 
+  function handleAnnotationsChange(courseId: string, lessonKey: string, next: TextAnnotation[]) {
+    updateProgress(courseId, (progress) => {
+      const others = (progress.annotations ?? []).filter((item) => item.lessonKey !== lessonKey);
+      return { ...progress, annotations: [...others, ...next] };
+    });
+  }
+
   function handleSetTerm(courseId: string, term: CourseTerm | null) {
     updateProgress(courseId, (progress) => {
       const next = { ...progress };
@@ -831,6 +839,7 @@ export default function App() {
               lessonIndex={lessonRoute.lessonIndex}
               onToggleDone={(key, done) => handleToggleDone(lessonCourse.id, key, done)}
               onNoteChange={(key, note) => handleNoteChange(lessonCourse.id, key, note)}
+            onAnnotationsChange={(key, next) => handleAnnotationsChange(lessonCourse.id, key, next)}
               onQuizComplete={(key, result) => handleQuizResult(lessonCourse.id, key, result)}
               onApplyLesson={(patch) =>
                 handleApplyLesson(

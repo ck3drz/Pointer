@@ -10,6 +10,8 @@ import { LessonMaterial } from '../components/LessonMaterial';
 import { Quiz } from '../components/Quiz';
 import { ProgressRing } from '../components/Progress';
 import { LessonAssistant } from '../components/LessonAssistant';
+import { AnnotationLayer } from '../components/AnnotationLayer';
+import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { OnboardingChecklist } from '../components/OnboardingChecklist';
 import { DemoNotice } from '../components/DemoNotice';
 import type { LessonPatch } from '../lib/lessonMaterial';
@@ -30,6 +32,7 @@ interface LessonViewProps {
   lessonIndex: number;
   onToggleDone: (key: string, done: boolean) => void;
   onNoteChange: (key: string, note: string) => void;
+  onAnnotationsChange: (key: string, next: TextAnnotation[]) => void;
   onQuizComplete: (key: string, result: { score: number; passed: boolean }) => void;
   onApplyLesson: (patch: LessonPatch) => void;
   onboarding?: OnboardingState;
@@ -53,12 +56,14 @@ export function LessonView({
   onDismissLessonHint,
   onDismissNoteHint,
   onDismissNoteConfirmation,
+  onAnnotationsChange,
 }: LessonViewProps) {
   const module = course.modules[moduleIndex];
   const lesson = module?.lessons[lessonIndex];
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const proseWrapperRef = useRef<HTMLDivElement>(null);
   const [assistantSelection, setAssistantSelection] = useState('');
   if (!module || !lesson) return null;
 
@@ -311,7 +316,19 @@ export function LessonView({
         <div className="min-w-0">
           {lesson.content.trim() && (
             <article className="rounded-xl border border-line bg-surface p-5 sm:p-7">
-              <Markdown source={lesson.content} />
+              <div ref={proseWrapperRef}>
+                <Markdown source={lesson.content} />
+              </div>
+              <AnnotationLayer
+                wrapperRef={proseWrapperRef}
+                lessonKey={key}
+                annotations={annotationsForLesson(progress?.annotations, key)}
+                onChange={(next) => onAnnotationsChange(key, next)}
+                onAskAi={(text) => {
+                  setAssistantSelection(text);
+                  setAssistantOpen(true);
+                }}
+              />
 
               {lesson.resources.length > 0 && (
                 <div className="mt-6 border-t border-line pt-5">
