@@ -1,8 +1,12 @@
 import type { CourseBlueprint, Lesson } from '../types';
 
+export type QualityScope = 'structure' | 'content' | 'resources' | 'quiz';
+
 export interface QualityNote {
   path: string;
   message: string;
+  /** Что именно затронет исправление: структуру курса или материалы урока. */
+  scope: QualityScope;
 }
 
 const PLACEHOLDER_HOSTS = [
@@ -93,30 +97,37 @@ export function lessonQualityNotes(lesson: Lesson, path = ''): QualityNote[] {
 
   const notes: QualityNote[] = [];
   const title = lesson.title.trim() || 'без названия';
-  const push = (message: string) => notes.push({ path, message });
+  const push = (message: string, scope: QualityScope) => notes.push({ path, message, scope });
 
-  const marker = placeholderMarker(lesson.content);
+  // Заглушки ищем только в тексте: TODO и примеры в блоках кода — не заглушки урока.
+  const marker = placeholderMarker(stripMarkup(lesson.content));
   if (marker) {
     push(
       `В уроке «${title}» осталась заглушка «${marker}». Замените её настоящим материалом.`,
+      'content',
     );
   }
 
   if (/^\s*#\s/m.test(lesson.content.replace(/```[\s\S]*?```/g, ''))) {
     push(
       `В уроке «${title}» есть заголовок первого уровня («#»). На странице уже показывается название урока — начните материал с «##».`,
+      'content',
     );
   }
 
   const fences = lesson.content.match(/^\s*```/gm)?.length ?? 0;
   if (fences % 2 === 1) {
-    push(`В уроке «${title}» не закрыт блок кода: проверьте тройные обратные кавычки.`);
+    push(
+      `В уроке «${title}» не закрыт блок кода: проверьте тройные обратные кавычки.`,
+      'content',
+    );
   }
 
   const prose = proseLength(lesson.content);
   if (lesson.estimated_minutes >= 40 && prose < 400) {
     push(
       `В уроке «${title}» почти нет текста для ${lesson.estimated_minutes} минут: ${prose} символов без разметки. Добавьте объяснение и примеры.`,
+      'content',
     );
   }
 
@@ -125,6 +136,7 @@ export function lessonQualityNotes(lesson: Lesson, path = ''): QualityNote[] {
     if (problem) {
       push(
         `В уроке «${title}» ссылка «${resource.title}» ведёт на заглушку: ${problem}. Замените её настоящим источником.`,
+        'resources',
       );
     }
   }
@@ -134,6 +146,7 @@ export function lessonQualityNotes(lesson: Lesson, path = ''): QualityNote[] {
     if (quiz.questions.length < 3) {
       push(
         `В уроке «${title}» тест из ${quiz.questions.length} ${quiz.questions.length === 1 ? 'вопроса' : 'вопросов'} — для проверки понимания нужно 3–5.`,
+        'quiz',
       );
     }
 
@@ -143,20 +156,24 @@ export function lessonQualityNotes(lesson: Lesson, path = ''): QualityNote[] {
         question.options.length,
     ).length;
     if (repeatedOptions > 0) {
-      push(`В уроке «${title}» в вопросах теста повторяются варианты ответа (${repeatedOptions}).`);
+      push(
+        `В уроке «${title}» в вопросах теста повторяются варианты ответа (${repeatedOptions}).`,
+        'quiz',
+      );
     }
 
     const withoutExplanation = quiz.questions.filter(
       (question) => !question.explanation || question.explanation.trim().length < 10,
     ).length;
     if (withoutExplanation > 0) {
-      push(`В уроке «${title}» у ${withoutExplanation} вопросов нет объяснения ответа.`);
+      push(`В уроке «${title}» у ${withoutExplanation} вопросов нет объяснения ответа.`, 'quiz');
     }
 
     const narrowOptions = quiz.questions.filter((question) => question.options.length < 3).length;
     if (narrowOptions > 0) {
       push(
         `В уроке «${title}» в ${narrowOptions} вопросах меньше трёх вариантов — ответ угадывается.`,
+        'quiz',
       );
     }
 
@@ -165,6 +182,7 @@ export function lessonQualityNotes(lesson: Lesson, path = ''): QualityNote[] {
       if (positions.size === 1) {
         push(
           `В уроке «${title}» правильный ответ всегда на позиции ${quiz.questions[0].correct + 1} — переставьте варианты.`,
+          'quiz',
         );
       }
     }
@@ -199,6 +217,7 @@ export function analyzeCourse(course: CourseBlueprint): QualityNote[] {
         notes.push({
           path,
           message: `Урок «${title}» повторяет название урока «${firstTitle}». Переименуйте, чтобы различать их по прогрессу.`,
+          scope: 'structure',
         });
       } else {
         titles.set(titleKey, title);
@@ -211,6 +230,7 @@ export function analyzeCourse(course: CourseBlueprint): QualityNote[] {
           notes.push({
             path,
             message: `Материал урока «${title}» дословно повторяет урок «${firstContent}». Перепишите или объедините их.`,
+            scope: 'content',
           });
         } else {
           contents.set(contentKey, title);
@@ -226,6 +246,7 @@ export function analyzeCourse(course: CourseBlueprint): QualityNote[] {
     notes.push({
       path: 'modules',
       message: `В курсе ${lessonsTotal} уроков, но нет ни упражнений, ни проектов — добавьте практику.`,
+      scope: 'structure',
     });
   }
 
@@ -233,6 +254,7 @@ export function analyzeCourse(course: CourseBlueprint): QualityNote[] {
     notes.push({
       path: 'modules',
       message: `В курсе ${lessonsTotal} уроков, но нет проверочных уроков — добавьте тест, чтобы человек мог проверить себя.`,
+      scope: 'structure',
     });
   }
 

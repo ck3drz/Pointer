@@ -130,6 +130,7 @@ test('AI учитывает замечания в повторном запро�
   const lowQuality = JSON.parse(JSON.stringify(demoBlueprint)) as typeof demoBlueprint;
   lowQuality.modules[0].lessons[1].title = lowQuality.modules[0].lessons[0].title;
   const prompts: string[] = [];
+  const openRouterBodies: Array<Record<string, unknown>> = [];
   let generation = 0;
 
   await page.route('https://openrouter.ai/**', async (route) => {
@@ -140,7 +141,8 @@ test('AI учитывает замечания в повторном запро�
 
     const body = route.request().postDataJSON() as {
       messages: Array<{ content: string }>;
-    };
+    } & Record<string, unknown>;
+    openRouterBodies.push(body);
     prompts.push(body.messages.map((message) => message.content).join('\n'));
     generation += 1;
     await route.fulfill({
@@ -186,9 +188,13 @@ test('AI учитывает замечания в повторном запро�
   await expect(page.getByText(/Замечания учтены/)).toBeVisible();
   await expect(page.getByText(/Проверка качества/)).toHaveCount(0);
   expect(dialogMessage).toContain('Исправить 1 замечание');
+  expect(dialogMessage).toContain('без текста готовых материалов');
   expect(prompts[1]).toContain('повторяет название');
+  expect(prompts[1]).not.toContain(demoBlueprint.modules[0].lessons[0].content);
   await expect(resources).toContainText('Всего за сессию');
   await expect(resources).toContainText('400');
+  expect(openRouterBodies).toHaveLength(2);
+  expect(openRouterBodies[0].usage).toEqual({ include: true });
 
   await page.getByRole('button', { name: 'Вернуть прошлый вариант' }).click();
   await expect(page.getByText(/Проверка качества — 1/)).toBeVisible();
@@ -288,10 +294,17 @@ test('пакетная генерация просит подтверждени�
   await page.getByRole('radio', { name: 'AI-генерация' }).click();
   await expect(page.getByRole('heading', { name: 'Структура готова' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Заполнить пустые уроки' })).toBeDisabled();
+  const restoredResources = page.getByRole('region', { name: 'Ресурсы генерации' });
+  await expect(restoredResources).toContainText('Всего за сессию');
+  await expect(restoredResources).toContainText('275 токенов');
+  await expect(restoredResources).toContainText('стоимость $0,0015');
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Структура готова' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Заполнить пустые уроки' })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Ресурсы генерации' })).toContainText(
+    'Всего за сессию',
+  );
 });
 
 test('на мобильном результат генерации показывается раньше настроек', async ({ page }) => {

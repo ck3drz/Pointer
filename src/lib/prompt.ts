@@ -136,6 +136,44 @@ ${feedback.map((item) => `— ${item.path ? `${item.path}: ` : ''}${item.message
 ${JSON.stringify(course, null, 2)}`;
 }
 
+/**
+ * Безопасное исправление замечаний: модель получает только структуру курса без
+ * текста уроков, поэтому готовые материалы не отправляются и не переписываются.
+ */
+export function buildStructureRepairPrompt(
+  course: CourseBlueprint,
+  feedback: readonly PromptFeedback[],
+): string {
+  const structure = {
+    schema: course.schema,
+    title: course.title,
+    ...(course.goal ? { goal: course.goal } : {}),
+    ...(course.audience ? { audience: course.audience } : {}),
+    ...(course.duration ? { duration: course.duration } : {}),
+    modules: course.modules.map((module) => ({
+      title: module.title,
+      ...(module.description ? { description: module.description } : {}),
+      lessons: module.lessons.map((lesson) => ({
+        title: lesson.title,
+        type: lesson.type,
+        estimated_minutes: lesson.estimated_minutes,
+        content: '',
+      })),
+    })),
+  };
+
+  return `Ты — методист и проектировщик учебных программ. Исправь только структуру курса по замечаниям ниже.
+
+Замечания к структуре:
+${feedback.map((item) => `— ${item.path ? `${item.path}: ` : ''}${item.message}`).join('\n')}
+
+Материалы уроков хранятся локально и не передаются тебе. Не придумывай текст уроков: у каждого урока в ответе оставь "content": "". Сохрани все уроки с готовыми материалами (не удаляй их и не меняй им тип без необходимости). Меняй названия, типы и длительности, при необходимости добавляй уроки практики или тестов.
+Верни полный JSON курса только по схеме course-blueprint/v1, без пояснений и markdown-обёртки.
+
+Текущая структура курса (без материалов уроков):
+${JSON.stringify(structure, null, 2)}`;
+}
+
 export const SKELETON_PROMPT_TEXT = `Ты — методист и проектировщик учебных программ. Составь каркас курса по теме: «ТЕМА КУРСА».
 
 Кому: АУДИТОРИЯ. Срок: СРОК. Сколько времени в неделю: ЧАСЫ.

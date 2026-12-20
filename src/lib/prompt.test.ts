@@ -3,6 +3,7 @@ import {
   buildCourseRepairPrompt,
   buildFullCoursePrompt,
   buildSkeletonPrompt,
+  buildStructureRepairPrompt,
   estimateCourseVolume,
   PROMPT_TEXT,
 } from './prompt';
@@ -131,6 +132,17 @@ describe('course prompts', () => {
     expect(prompt).toContain('modules[0]: Добавь практику.');
     expect(prompt).toContain(JSON.stringify(demoBlueprint, null, 2));
     expect(prompt).toContain('course-blueprint/v1');
+  });
+
+  it('не отправляет материалы уроков в безопасный промпт исправлений', () => {
+    const prompt = buildStructureRepairPrompt(demoBlueprint, [
+      { path: 'modules', message: 'Добавь практику.' },
+    ]);
+
+    expect(prompt).toContain('Добавь практику.');
+    expect(prompt).toContain('"content": ""');
+    expect(prompt).toContain('course-blueprint/v1');
+    expect(prompt).not.toContain(demoBlueprint.modules[0].lessons[0].content);
   });
 });
 

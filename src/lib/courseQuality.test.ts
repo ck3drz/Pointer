@@ -106,6 +106,48 @@ describe('analyzeCourse', () => {
 });
 
 describe('lessonQualityNotes', () => {
+  it('не считает TODO в блоке кода заглушкой урока', () => {
+    const text = messages(
+      makeLesson({
+        content: `## Пример\n\nПример комментария в коде:\n\n\`\`\`python\n# TODO: добавить проверку\nprint(1)\n\`\`\`\n\n${longText}`,
+      }),
+    );
+
+    expect(text).not.toMatch(/заглушка/);
+  });
+
+  it('не считает пример в inline-коде заглушкой урока', () => {
+    const text = messages(
+      makeLesson({
+        content: `## Пример\n\nСлово \`TODO\` часто встречается в комментариях.\n\n${longText}`,
+      }),
+    );
+
+    expect(text).not.toMatch(/заглушка/);
+  });
+
+  it('не придирается к обычной ссылке на документацию', () => {
+    const notes = lessonQualityNotes(
+      makeLesson({
+        resources: [{ title: 'Документация', url: 'https://docs.python.org/3/library/' }],
+      }),
+    );
+
+    expect(notes).toEqual([]);
+  });
+
+  it('помечает замечания к структуре отдельно от материалов', () => {
+    const notes = analyzeCourse(
+      makeCourse([
+        makeLesson({ title: 'Введение' }),
+        makeLesson({ title: 'Введение', content: `## Другое\n\n${longText}` }),
+      ]),
+    );
+
+    const duplicate = notes.find((note) => note.message.includes('повторяет название'));
+    expect(duplicate?.scope).toBe('structure');
+  });
+
   it('находит заглушку в тексте', () => {
     expect(messages(makeLesson({ content: `## План\n\n${longText}\n\nTODO: дописать` }))).toMatch(
       /осталась заглушка/,

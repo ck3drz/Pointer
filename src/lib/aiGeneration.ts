@@ -1,10 +1,17 @@
-import type { CourseBlueprint, Lesson } from '../types';
-import { AiApiError, type ChatFn, type ChatMessage, type ChatTokenUsage } from './aiApi';
+import type { CourseBlueprint, CourseModule, Lesson } from '../types';
+import {
+  AiApiError,
+  type ChatFn,
+  type ChatMessage,
+  type ChatResult,
+  type ChatTokenUsage,
+} from './aiApi';
 import type { LessonPatch } from './lessonMaterial';
 import { buildLessonPrompt, parseLessonMaterial } from './lessonMaterial';
 import {
   buildCourseRepairPrompt,
   buildSkeletonPrompt,
+  buildStructureRepairPrompt,
   type PromptFeedback,
   type SkeletonPromptInput,
 } from './prompt';
@@ -148,6 +155,41 @@ function abortError(): Error {
   return error;
 }
 
+function cloneAiApiError(
+  error: AiApiError,
+  details: { usage?: ChatTokenUsage; attempts?: number } = {},
+): AiApiError {
+  return new AiApiError(error.status, error.message, error.retryAfter, {
+    provider: error.provider,
+    providerLabel: error.providerLabel,
+    code: error.code,
+    retryable: error.retryable,
+    usage: details.usage ?? error.usage,
+    attempts: details.attempts ?? error.attempts,
+  });
+}
+
+type ErrorWithUsage = Error & { usage?: ChatTokenUsage };
+
+/** Сохраняет уже потраченные токены, если запрос упал после части попыток. */
+function attachAttemptProgress(
+  error: unknown,
+  usage: ChatTokenUsage | undefined,
+  attempts: number,
+): unknown {
+  if (error instanceof AiApiError) {
+    return cloneAiApiError(error, { usage: sumUsage(error.usage, usage), attempts });
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    const abortUsage = (error as ErrorWithUsage).usage;
+    return new AiGenerationError('Генерация остановлена.', [], '', {
+      usage: sumUsage(usage, abortUsage),
+      attempts,
+    });
+  }
+  return error;
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -174,17 +216,32 @@ async function chatWithRetry(
   chat: ChatFn,
   request: Parameters<ChatFn>[0],
   options: AiGenerationOptions,
-) {
+): Promise<ChatResult> {
   let retried = false;
+  let retryUsage: ChatTokenUsage | undefined;
 
   for (;;) {
     try {
-      return await chat(request);
+      const result = await chat(request);
+      return retryUsage ? { ...result, usage: sumUsage(retryUsage, result.usage) } : result;
     } catch (error) {
+      if (error instanceof AiApiError) {
+        retryUsage = sumUsage(retryUsage, error.usage);
+      }
       const retryable =
         error instanceof AiApiError &&
         (error.status === 429 || error.status >= 500 || error.retryable);
-      if (retried || !retryable) throw error;
+      if (retried || !retryable) {
+        if (retryUsage !== undefined) {
+          if (error instanceof AiApiError) {
+            throw cloneAiApiError(error, { usage: retryUsage });
+          }
+          if (error instanceof Error) {
+            throw Object.assign(error, { usage: retryUsage }) as ErrorWithUsage;
+          }
+        }
+        throw error;
+      }
 
       const fallbackDelay = error.status === 200 ? 800 : 4000;
       const delayMs = Math.min(
@@ -192,7 +249,14 @@ async function chatWithRetry(
         15_000,
       );
       options.onRetry?.({ delayMs, error });
-      await sleep(delayMs, options.signal);
+      try {
+        await sleep(delayMs, options.signal);
+      } catch (abort) {
+        if (retryUsage !== undefined && abort instanceof Error) {
+          throw Object.assign(abort, { usage: retryUsage }) as ErrorWithUsage;
+        }
+        throw abort;
+      }
       retried = true;
     }
   }
@@ -235,17 +299,22 @@ async function requestWithRepair<T>(
   }
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const response = await chatWithRetry(
-      chat,
-      {
-        model: options.model,
-        messages: current,
-        signal: options.signal,
-        temperature: attempt === 1 ? 0.4 : 0.2,
-        maxTokens,
-      },
-      options,
-    );
+    let response: Awaited<ReturnType<ChatFn>>;
+    try {
+      response = await chatWithRetry(
+        chat,
+        {
+          model: options.model,
+          messages: current,
+          signal: options.signal,
+          temperature: attempt === 1 ? 0.4 : 0.2,
+          maxTokens,
+        },
+        options,
+      );
+    } catch (error) {
+      throw attachAttemptProgress(error, collectedUsage(), attempt);
+    }
 
     lastRaw = response.content;
     if (response.usage) {
@@ -349,6 +418,200 @@ export function repairCourse(
     ],
     parseSkeleton,
     'Исправление замечаний',
+    4096,
+  ).then((result) => ({
+    blueprint: result.value,
+    warnings: result.warnings,
+    attempts: result.attempts,
+    usage: result.usage,
+  }));
+}
+
+function normalizeStructureTitle(title: string): string {
+  return title.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Сопоставляет элементы по названию, предпочитая ту же позицию, а если число
+ * элементов совпало — добирает оставшиеся по позиции (урок переименовали).
+ */
+function matchByTitle<T extends { title: string }>(
+  originals: readonly T[],
+  candidates: readonly { title: string }[],
+): { matches: Array<T | null>; matchedIndexes: Set<number> } {
+  const matchedIndexes = new Set<number>();
+  const matches = candidates.map(() => null as T | null);
+  const positions = new Map<string, number[]>();
+  originals.forEach((item, index) => {
+    const key = normalizeStructureTitle(item.title);
+    const list = positions.get(key);
+    if (list) list.push(index);
+    else positions.set(key, [index]);
+  });
+
+  const matchAt = (candidateIndex: number, originalIndex: number) => {
+    matchedIndexes.add(originalIndex);
+    matches[candidateIndex] = originals[originalIndex];
+  };
+
+  candidates.forEach((item, index) => {
+    const title = normalizeStructureTitle(item.title);
+    const indexes = positions.get(title);
+    if (!indexes) return;
+    const available = indexes.filter((originalIndex) => !matchedIndexes.has(originalIndex));
+    if (available.length === 0) return;
+    const sameIndex =
+      index < originals.length &&
+      !matchedIndexes.has(index) &&
+      normalizeStructureTitle(originals[index].title) === title
+        ? index
+        : undefined;
+    matchAt(index, sameIndex ?? available[0]);
+  });
+
+  if (candidates.length === originals.length) {
+    candidates.forEach((_, index) => {
+      if (matches[index]) return;
+      const sameIndex = !matchedIndexes.has(index) ? index : undefined;
+      if (sameIndex !== undefined) {
+        matchAt(index, sameIndex);
+        return;
+      }
+      const fallback = originals.findIndex((_, originalIndex) => !matchedIndexes.has(originalIndex));
+      if (fallback >= 0) matchAt(index, fallback);
+    });
+  }
+
+  return { matches, matchedIndexes };
+}
+
+function hasLessonMaterial(lesson: Lesson): boolean {
+  return Boolean(lesson.content.trim() || lesson.resources.length || lesson.quiz);
+}
+
+/**
+ * Переносит исправленную структуру на исходный курс: текст, ссылки и тесты
+ * существующих уроков остаются нетронутыми. Новые уроки приходят без материалов.
+ */
+export function mergeStructureRepair(
+  original: CourseBlueprint,
+  candidate: CourseBlueprint,
+): { blueprint: CourseBlueprint; droppedMaterials: string[] } {
+  const droppedMaterials: string[] = [];
+  const { matches: moduleMatches, matchedIndexes: matchedModules } = matchByTitle(
+    original.modules,
+    candidate.modules,
+  );
+
+  const modules: CourseModule[] = candidate.modules.map((candidateModule, moduleIndex) => {
+    const originalModule = moduleMatches[moduleIndex];
+    if (!originalModule) {
+      return {
+        title: candidateModule.title,
+        ...(candidateModule.description ? { description: candidateModule.description } : {}),
+        lessons: candidateModule.lessons.map((lesson) => ({
+          title: lesson.title,
+          type: lesson.type,
+          estimated_minutes: lesson.estimated_minutes,
+          content: '',
+          resources: [],
+        })),
+      };
+    }
+
+    const { matches: lessonMatches, matchedIndexes: matchedLessons } = matchByTitle(
+      originalModule.lessons,
+      candidateModule.lessons,
+    );
+    const lessons: Lesson[] = candidateModule.lessons.map((candidateLesson, lessonIndex) => {
+      const originalLesson = lessonMatches[lessonIndex];
+      const lesson: Lesson = {
+        title: candidateLesson.title,
+        type: candidateLesson.type,
+        estimated_minutes: candidateLesson.estimated_minutes,
+        content: originalLesson ? originalLesson.content : '',
+        resources: originalLesson ? [...originalLesson.resources] : [],
+      };
+      if (originalLesson?.quiz) lesson.quiz = originalLesson.quiz;
+      return lesson;
+    });
+
+    originalModule.lessons.forEach((lesson, lessonIndex) => {
+      if (!matchedLessons.has(lessonIndex) && hasLessonMaterial(lesson)) {
+        droppedMaterials.push(lesson.title.trim() || `урок ${lessonIndex + 1}`);
+      }
+    });
+
+    return {
+      title: candidateModule.title,
+      ...(candidateModule.description ? { description: candidateModule.description } : {}),
+      lessons,
+    };
+  });
+
+  original.modules.forEach((module, moduleIndex) => {
+    if (matchedModules.has(moduleIndex)) return;
+    module.lessons.forEach((lesson) => {
+      if (hasLessonMaterial(lesson)) {
+        droppedMaterials.push(lesson.title.trim() || 'без названия');
+      }
+    });
+  });
+
+  return {
+    blueprint: {
+      schema: candidate.schema,
+      title: candidate.title,
+      ...(candidate.goal ? { goal: candidate.goal } : {}),
+      ...(candidate.audience ? { audience: candidate.audience } : {}),
+      ...(candidate.duration ? { duration: candidate.duration } : {}),
+      modules,
+    },
+    droppedMaterials,
+  };
+}
+
+/**
+ * Безопасное исправление замечаний: модель видит только структуру без
+ * материалов, а исходный текст уроков переносится обратно на клиенте.
+ */
+export function repairCourseStructure(
+  chat: ChatFn,
+  blueprint: CourseBlueprint,
+  feedback: readonly PromptFeedback[],
+  options: AiGenerationOptions,
+): Promise<SkeletonGenerationResult> {
+  const parse = (raw: string): Parsed<CourseBlueprint> => {
+    const result = parseBlueprintText(raw);
+    if (!result.ok) return result;
+    const merged = mergeStructureRepair(blueprint, result.course);
+    if (merged.droppedMaterials.length > 0) {
+      return {
+        ok: false,
+        issues: [
+          {
+            path: 'modules',
+            message: `Уроки с готовыми материалами нельзя удалять или терять при перестановке: ${merged.droppedMaterials.join(', ')}. Сохрани их названия или порядок и верни JSON снова.`,
+          },
+        ],
+      };
+    }
+    return { ok: true, value: merged.blueprint, warnings: result.warnings };
+  };
+
+  return requestWithRepair(
+    chat,
+    options,
+    [
+      {
+        role: 'system',
+        content:
+          'Ты редактор структуры учебного курса. Материалы уроков хранятся локально и не передаются. Отвечай только валидным JSON по схеме course-blueprint/v1.',
+      },
+      { role: 'user', content: buildStructureRepairPrompt(blueprint, feedback) },
+    ],
+    parse,
+    'Исправление структуры курса',
     4096,
   ).then((result) => ({
     blueprint: result.value,
