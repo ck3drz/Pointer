@@ -36,6 +36,7 @@ create table if not exists public.lesson_progress (
   done boolean not null default false,
   done_at timestamptz,
   note text,
+  note_items jsonb not null default '[]'::jsonb,
   quiz jsonb,
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
@@ -47,6 +48,7 @@ create table if not exists public.course_notes (
   user_id uuid not null references auth.users (id) on delete cascade,
   course_id uuid not null references public.courses (id) on delete cascade,
   note text,
+  note_items jsonb not null default '[]'::jsonb,
   blocks jsonb not null default '[]'::jsonb,
   term jsonb,
   annotations jsonb not null default '[]'::jsonb,
@@ -54,6 +56,31 @@ create table if not exists public.course_notes (
   deleted_at timestamptz,
   primary key (user_id, course_id)
 );
+
+-- Настройки AI и ключи провайдеров: одна строка на пользователя.
+create table if not exists public.ai_settings (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  settings jsonb not null default '{"profiles":[],"activeProvider":null,"secrets":[]}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.ai_settings add column if not exists settings jsonb not null
+  default '{"profiles":[],"activeProvider":null,"secrets":[]}'::jsonb;
+
+drop trigger if exists ai_settings_touch_updated_at on public.ai_settings;
+create trigger ai_settings_touch_updated_at
+  before update on public.ai_settings
+  for each row execute function public.touch_updated_at();
+
+alter table public.ai_settings enable row level security;
+alter table public.ai_settings force row level security;
+
+drop policy if exists "ai_settings owner" on public.ai_settings;
+create policy "ai_settings owner" on public.ai_settings
+  for all
+  to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 -- Расписание: когда учить конкретный урок.
 create table if not exists public.schedule (
@@ -70,7 +97,9 @@ create table if not exists public.schedule (
 alter table public.courses add column if not exists deleted_at timestamptz;
 alter table public.courses add column if not exists client_id text;
 alter table public.lesson_progress add column if not exists deleted_at timestamptz;
+alter table public.lesson_progress add column if not exists note_items jsonb not null default '[]'::jsonb;
 alter table public.course_notes add column if not exists deleted_at timestamptz;
+alter table public.course_notes add column if not exists note_items jsonb not null default '[]'::jsonb;
 alter table public.course_notes add column if not exists term jsonb;
 alter table public.course_notes add column if not exists annotations jsonb not null default '[]'::jsonb;
 alter table public.schedule add column if not exists deleted_at timestamptz;
@@ -156,12 +185,14 @@ create policy "schedule owner" on public.schedule
 revoke all on table public.courses from anon;
 revoke all on table public.lesson_progress from anon;
 revoke all on table public.course_notes from anon;
+revoke all on table public.ai_settings from anon;
 revoke all on table public.schedule from anon;
 
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on table public.courses to authenticated;
 grant select, insert, update, delete on table public.lesson_progress to authenticated;
 grant select, insert, update, delete on table public.course_notes to authenticated;
+grant select, insert, update, delete on table public.ai_settings to authenticated;
 grant select, insert, update, delete on table public.schedule to authenticated;
-grant all on table public.courses, public.lesson_progress, public.course_notes, public.schedule
+grant all on table public.courses, public.lesson_progress, public.course_notes, public.ai_settings, public.schedule
   to service_role;

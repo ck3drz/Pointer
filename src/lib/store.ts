@@ -1,4 +1,6 @@
 import { sanitizeAnnotations } from './annotations';
+import { sanitizeNoteItems } from './notes';
+import type { NoteItem } from './notes';
 import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, CustomBlock, Quiz, QuizResult } from '../types';
 
 export const STORAGE_KEY = 'pointer/state/v1';
@@ -35,7 +37,17 @@ function normalizeProgress(value: unknown): CourseProgress {
       if (typeof note === 'string' && note.trim()) progress.notes[key] = note;
     }
   }
+  if (isRecord(value.lessonNoteItems)) {
+    const lessonNoteItems: Record<string, NoteItem[]> = {};
+    for (const [key, raw] of Object.entries(value.lessonNoteItems)) {
+      const items = sanitizeNoteItems(raw).filter((item) => item.text.trim());
+      if (items.length > 0) lessonNoteItems[key] = items;
+    }
+    if (Object.keys(lessonNoteItems).length > 0) progress.lessonNoteItems = lessonNoteItems;
+  }
   if (typeof value.courseNote === 'string') progress.courseNote = value.courseNote;
+  const courseNoteItems = sanitizeNoteItems(value.courseNoteItems).filter((item) => item.text.trim());
+  if (courseNoteItems.length > 0) progress.courseNoteItems = courseNoteItems;
   if (Array.isArray(value.blocks)) {
     progress.blocks = value.blocks.filter(
       (block): block is CustomBlock =>

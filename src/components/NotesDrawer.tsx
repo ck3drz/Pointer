@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CustomBlock } from '../types';
+import type { NoteItem } from '../lib/notes';
+import { NoteList } from './NoteList';
 import { Markdown } from './Markdown';
 import {
   ChevronDownIcon,
@@ -14,8 +16,10 @@ interface NotesDrawerProps {
   onClose: () => void;
   courseTitle: string;
   note: string;
+  noteItems: NoteItem[];
   blocks: CustomBlock[];
   onNoteChange: (note: string) => void;
+  onNoteItemsChange: (items: NoteItem[]) => void;
   onAddBlock: (title: string, content: string) => void;
   onDeleteBlock: (blockId: string) => void;
   showNoteHint?: boolean;
@@ -29,8 +33,10 @@ export function NotesDrawer({
   onClose,
   courseTitle,
   note,
+  noteItems,
   blocks,
   onNoteChange,
+  onNoteItemsChange,
   onAddBlock,
   onDeleteBlock,
   showNoteHint = false,
@@ -151,6 +157,13 @@ export function NotesDrawer({
               className="mt-2 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
             />
             <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически</p>
+            <NoteList
+              items={noteItems}
+              onChange={onNoteItemsChange}
+              label="Дополнительные заметки к курсу"
+              addLabel="Добавить ещё заметку"
+              placeholder="Ещё одна заметка к курсу…"
+            />
             {showNoteSaved && (
               <div
                 role="status"

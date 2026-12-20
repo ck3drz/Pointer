@@ -7,6 +7,7 @@ import type {
   QuizResult,
 } from '../types';
 import type { TextAnnotation } from './annotations';
+import type { NoteItem } from './notes';
 import { emptyProgress } from './store';
 
 type SyncEntity =
@@ -36,11 +37,13 @@ interface ProgressEntry {
   done: boolean;
   doneAt: number | null;
   note: string | null;
+  noteItems: NoteItem[];
   quiz: QuizResult | null;
 }
 
 interface CourseNoteEntry {
   note: string | null;
+  noteItems: NoteItem[];
   blocks: CustomBlock[];
   term: CourseTerm | null;
   annotations: TextAnnotation[];
@@ -111,6 +114,7 @@ function toEntities(state: AppState): Map<string, SyncEntity> {
       ...Object.keys(progress.done),
       ...Object.keys(progress.doneAt ?? {}),
       ...Object.keys(progress.notes),
+      ...Object.keys(progress.lessonNoteItems ?? {}),
       ...Object.keys(progress.quiz ?? {}),
     ]);
 
@@ -119,6 +123,7 @@ function toEntities(state: AppState): Map<string, SyncEntity> {
         done: Boolean(progress.done[lessonKey]),
         doneAt: progress.doneAt?.[lessonKey] ?? null,
         note: progress.notes[lessonKey] ?? null,
+        noteItems: progress.lessonNoteItems?.[lessonKey] ?? [],
         quiz: progress.quiz?.[lessonKey] ?? null,
       };
       const key = entityKey('progress', courseId, lessonKey);
@@ -126,16 +131,23 @@ function toEntities(state: AppState): Map<string, SyncEntity> {
     }
 
     const note = progress.courseNote?.trim() ? progress.courseNote : null;
+    const noteItems = progress.courseNoteItems ?? [];
     const blocks = progress.blocks ?? [];
     const term = progress.term ?? null;
     const annotations = progress.annotations ?? [];
-    if (note !== null || blocks.length > 0 || term !== null || annotations.length > 0) {
+    if (
+      note !== null ||
+      noteItems.length > 0 ||
+      blocks.length > 0 ||
+      term !== null ||
+      annotations.length > 0
+    ) {
       const key = entityKey('courseNote', courseId);
       entities.set(key, {
         kind: 'courseNote',
         key,
         courseId,
-        value: { note, blocks, term, annotations },
+        value: { note, noteItems, blocks, term, annotations },
       });
     }
   }
@@ -201,6 +213,41 @@ function mergeValue<T>(
   return defaultSide === 'remote' ? remote : local;
 }
 
+function mergeNoteItems(
+  entity: SyncEntity,
+  field: string,
+  base: NoteItem[] | undefined,
+  local: NoteItem[] | undefined,
+  remote: NoteItem[] | undefined,
+  resolutions: ConflictResolutions,
+  conflicts: SyncConflict[],
+  defaultSide: 'local' | 'remote',
+): NoteItem[] {
+  const baseById = new Map((base ?? []).map((item) => [item.id, item]));
+  const localById = new Map((local ?? []).map((item) => [item.id, item]));
+  const remoteById = new Map((remote ?? []).map((item) => [item.id, item]));
+  const result: NoteItem[] = [];
+  for (const id of new Set([
+    ...baseById.keys(),
+    ...localById.keys(),
+    ...remoteById.keys(),
+  ])) {
+    const itemEntity = { ...entity, key: `${entity.key}:${field}:${id}` };
+    const item = mergeValue(
+      itemEntity,
+      field,
+      baseById.get(id) ?? null,
+      localById.get(id) ?? null,
+      remoteById.get(id) ?? null,
+      resolutions,
+      conflicts,
+      defaultSide,
+    );
+    if (item) result.push(item);
+  }
+  return result;
+}
+
 function mergeProgress(
   entity: Extract<SyncEntity, { kind: 'progress' }>,
   base: ProgressEntry | null,
@@ -210,19 +257,31 @@ function mergeProgress(
   conflicts: SyncConflict[],
   defaultSide: 'local' | 'remote',
 ): ProgressEntry {
-  const b = base ?? { done: false, doneAt: null, note: null, quiz: null };
-  const l = local ?? { done: false, doneAt: null, note: null, quiz: null };
-  const r = remote ?? { done: false, doneAt: null, note: null, quiz: null };
+  const empty = { done: false, doneAt: null, note: null, noteItems: [], quiz: null };
+  const b = base ?? empty;
+  const l = local ?? empty;
+  const r = remote ?? empty;
 
   const done = mergeValue(entity, 'done', b.done, l.done, r.done, resolutions, conflicts, defaultSide);
   const doneAt = mergeTimestamp(entity, b.doneAt, l.doneAt, r.doneAt, resolutions, conflicts, defaultSide);
   const note = mergeValue(entity, 'note', b.note, l.note, r.note, resolutions, conflicts, defaultSide);
+  const noteItems = mergeNoteItems(
+    entity,
+    'noteItem',
+    b.noteItems,
+    l.noteItems,
+    r.noteItems,
+    resolutions,
+    conflicts,
+    defaultSide,
+  );
   const quiz = mergeQuiz(entity, b.quiz, l.quiz, r.quiz, resolutions, conflicts, defaultSide);
 
   return {
     done: done ?? false,
     doneAt,
     note,
+    noteItems,
     quiz,
   };
 }
@@ -311,6 +370,16 @@ function mergeCourseNote(
     conflicts,
     defaultSide,
   );
+  const noteItems = mergeNoteItems(
+    entity,
+    'courseNoteItem',
+    base?.noteItems,
+    local?.noteItems,
+    remote?.noteItems,
+    resolutions,
+    conflicts,
+    defaultSide,
+  );
 
   const baseBlocks = new Map((base?.blocks ?? []).map((block) => [block.id, block]));
   const localBlocks = new Map((local?.blocks ?? []).map((block) => [block.id, block]));
@@ -356,7 +425,7 @@ function mergeCourseNote(
     if (annotation) annotations.push(annotation);
   }
 
-  return { note, blocks, term, annotations };
+  return { note, noteItems, blocks, term, annotations };
 }
 
 function courseBundleChanged(
@@ -479,7 +548,13 @@ export function reconcileAppState(
         conflicts,
         defaultSide,
       );
-      if (value.done || value.doneAt !== null || value.note !== null || value.quiz !== null) {
+      if (
+        value.done ||
+        value.doneAt !== null ||
+        value.note !== null ||
+        value.noteItems.length > 0 ||
+        value.quiz !== null
+      ) {
         merged.set(key, { ...entity, value });
       }
       continue;
@@ -497,6 +572,7 @@ export function reconcileAppState(
       );
       if (
         value.note !== null ||
+        value.noteItems.length > 0 ||
         value.blocks.length > 0 ||
         value.term !== null ||
         value.annotations.length > 0
@@ -550,6 +626,14 @@ function fromEntities(entities: Map<string, SyncEntity>, localState: AppState): 
           value.note === null
             ? current.notes
             : { ...current.notes, [entity.lessonKey]: value.note },
+        ...(value.noteItems.length > 0
+          ? {
+              lessonNoteItems: {
+                ...(current.lessonNoteItems ?? {}),
+                [entity.lessonKey]: value.noteItems,
+              },
+            }
+          : {}),
         quiz:
           value.quiz === null
             ? current.quiz
@@ -560,6 +644,7 @@ function fromEntities(entities: Map<string, SyncEntity>, localState: AppState): 
       progress[entity.courseId] = {
         ...current,
         courseNote: entity.value.note ?? '',
+        ...(entity.value.noteItems.length > 0 ? { courseNoteItems: entity.value.noteItems } : {}),
         blocks: entity.value.blocks,
         ...(entity.value.term ? { term: entity.value.term } : {}),
         ...(entity.value.annotations.length > 0 ? { annotations: entity.value.annotations } : {}),

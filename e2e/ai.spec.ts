@@ -76,7 +76,7 @@ test('проверка подключения, переключение акти
   await keyInput.fill('sk-or-test');
   await expect(
     page.getByText(
-      'Ключ хранится только в этом браузере и не передаётся Pointer.',
+      'При запоминании ключ сохраняется в вашем аккаунте',
       { exact: false },
     ),
   ).toBeVisible();

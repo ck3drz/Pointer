@@ -23,6 +23,7 @@ import {
   type AiProviderProfileView,
 } from '../lib/aiSettings';
 import { useOnline } from '../lib/useOnline';
+import { AI_SETTINGS_UPDATED_EVENT, notifyAiSettingsChanged } from '../lib/aiSync';
 import { hashPathWithAction, safeReturnTo } from '../lib/routes';
 import { CheckIcon, CloseIcon, SparkIcon, TrashIcon, WarningIcon } from './Icons';
 
@@ -67,9 +68,17 @@ function ConnectionResultView({ result }: { result: FriendlyConnectionResult }) 
 export function AiProvidersSection({
   returnTo,
   action,
+  syncStatus = 'idle',
+  syncError = null,
+  onSync,
+  signedIn = false,
 }: {
   returnTo?: string;
   action?: string;
+  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  syncError?: string | null;
+  onSync?: () => void;
+  signedIn?: boolean;
 }) {
   const online = useOnline();
   const [version, setVersion] = useState(0);
@@ -101,6 +110,12 @@ export function AiProvidersSection({
     editor?.mode === 'edit'
       ? profiles.find((profile) => profile.provider === editor.provider)
       : undefined;
+
+  useEffect(() => {
+    const onUpdated = () => setVersion((value) => value + 1);
+    window.addEventListener(AI_SETTINGS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(AI_SETTINGS_UPDATED_EVENT, onUpdated);
+  }, []);
 
   useEffect(() => {
     if (!pendingDelete) return;
@@ -208,6 +223,7 @@ export function AiProvidersSection({
       clearLegacyAiSettings();
       if (editor?.mode === 'edit') {
         markAiProfileChecked(formProvider, checkedAt);
+        notifyAiSettingsChanged();
         refresh();
       }
     }
@@ -242,6 +258,7 @@ export function AiProvidersSection({
     setFormResult(null);
     setFormCheckedAt(null);
     setSavedMessage('Настройки сохранены.');
+    notifyAiSettingsChanged();
     refresh();
     const destination = safeReturnTo(returnTo);
     if (destination) {
@@ -279,6 +296,7 @@ export function AiProvidersSection({
     if (result.ok) {
       markAiProfileChecked(providerId);
       clearLegacyAiSettings();
+      notifyAiSettingsChanged();
       refresh();
     }
   }
@@ -286,6 +304,7 @@ export function AiProvidersSection({
   function handleDeleteConfirm() {
     if (!pendingDelete) return;
     deleteAiProviderProfile(pendingDelete);
+    notifyAiSettingsChanged();
     if (editor?.mode === 'edit' && editor.provider === pendingDelete) setEditor(null);
     setPendingDelete(null);
     setCheckResults((current) => {
@@ -306,6 +325,48 @@ export function AiProvidersSection({
         <h2 className="font-display text-2xl tracking-tight">AI-провайдеры</h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{description}</p>
       </div>
+
+      <section
+        aria-label="Синхронизация AI-ключей"
+        className="rounded-xl border border-line bg-surface p-4 text-xs leading-relaxed text-muted"
+      >
+        {signedIn ? (
+          <>
+            <p>
+              Ключи с галочкой «Запомнить» сохраняются в вашем аккаунте и синхронизируются между
+              устройствами. Запросы к провайдеру по-прежнему идут напрямую из браузера.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span aria-live="polite">
+                {syncStatus === 'syncing' && 'Синхронизируем ключи…'}
+                {syncStatus === 'synced' && 'Ключи синхронизированы.'}
+                {syncStatus === 'idle' && 'Синхронизация ключей начнётся автоматически.'}
+                {syncStatus === 'error' && 'Не удалось синхронизировать ключи.'}
+              </span>
+              {onSync && (
+                <button
+                  type="button"
+                  onClick={onSync}
+                  disabled={syncStatus === 'syncing'}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/40 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
+                  Синхронизировать ключи
+                </button>
+              )}
+            </div>
+            {syncError && (
+              <p role="alert" className="mt-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-danger">
+                {syncError}
+              </p>
+            )}
+          </>
+        ) : (
+          <p>
+            Чтобы ключи с галочкой «Запомнить» синхронизировались между устройствами, войдите в
+            аккаунт. <a href="#/login" className="font-medium text-accent hover:underline">Войти</a>
+          </p>
+        )}
+      </section>
 
       {prefsState.migrationNotice && (
         <section
@@ -444,6 +505,7 @@ export function AiProvidersSection({
                         type="button"
                         onClick={() => {
                           setActiveAiProvider(profile.provider);
+                          notifyAiSettingsChanged();
                           refresh();
                         }}
                         disabled={profile.isActive || !profile.connected}
@@ -678,7 +740,8 @@ export function AiProvidersSection({
                 className="mt-0.5 h-3.5 w-3.5 accent-[var(--color-accent)]"
               />
               <span>
-                Запомнить ключ в этом браузере. Без галочки он действует до перезагрузки вкладки.
+                Запомнить ключ и синхронизировать с аккаунтом. Без галочки ключ действует до
+                перезагрузки вкладки и не отправляется в аккаунт.
               </span>
             </label>
 
@@ -686,14 +749,14 @@ export function AiProvidersSection({
               <p>
                 Запросы отправляются напрямую из браузера в выбранный сервис.
                 <br />
-                Ключ хранится только в этом браузере и не передаётся Pointer.
+                При запоминании ключ сохраняется в вашем аккаунте (защищён RLS Supabase) и
+                синхронизируется между устройствами.
               </p>
               <p className="flex items-start gap-2">
                 <WarningIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />
                 <span>
-                  Ключ хранится только в этом браузере. Он не синхронизируется между устройствами.
-                  На другом устройстве его потребуется ввести повторно. Не сохраняйте ключ на общем
-                  компьютере.
+                  Не включайте запоминание на общем компьютере: сохранённый ключ станет доступен
+                  на других устройствах вашего аккаунта.
                 </span>
               </p>
             </div>

@@ -6,7 +6,6 @@ import {
   buildAssistantMessages,
   classifyAssistantError,
   describeSentContext,
-  quotePreview,
   QUICK_COMMANDS,
   stashPendingAiSelection,
   type AssistantMode,
@@ -22,56 +21,11 @@ import {
   type ChatEntry,
 } from '../lib/assistantChat';
 import { Markdown } from './Markdown';
-import { CloseIcon } from './Icons';
+import { FragmentQuote } from './FragmentQuote';
 
 interface Spent {
   tokens: number;
   cost: number;
-}
-
-/** Цитата выделенного фрагмента в духе ответа в мессенджере: источник, превью и крестик. */
-function SelectionQuote({
-  selection,
-  lessonTitle,
-  onJump,
-  onClear,
-  className = '',
-}: {
-  selection: AssistantSelection;
-  lessonTitle: string;
-  onJump: (selection: AssistantSelection) => void;
-  onClear?: () => void;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`flex items-stretch gap-2 rounded-lg border-l-2 border-accent bg-paper py-1.5 pl-2.5 pr-1 ${className}`}
-    >
-      <button
-        type="button"
-        onClick={() => onJump(selection)}
-        title="Перейти к фрагменту в уроке"
-        className="min-w-0 flex-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-      >
-        <span className="block truncate text-[11px] font-medium leading-tight text-accent">
-          Фрагмент урока · {lessonTitle}
-        </span>
-        <span className="mt-0.5 block truncate text-[13px] leading-snug text-ink">
-          {quotePreview(selection.selectedText)}
-        </span>
-      </button>
-      {onClear && (
-        <button
-          type="button"
-          onClick={onClear}
-          aria-label="Убрать выделение"
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-muted transition hover:bg-accent-soft hover:text-ink"
-        >
-          <CloseIcon className="h-3.5 w-3.5" />
-        </button>
-      )}
-    </div>
-  );
 }
 
 /** Панель ассистента урока справа: компактная шапка, лента сообщений и поле ввода внизу. */
@@ -263,7 +217,7 @@ export function LessonAssistant({
                 entry.role === 'user' ? (
                   <div key={entry.id} className="ml-8 space-y-1">
                     {entry.quote && (
-                      <SelectionQuote
+                      <FragmentQuote
                         selection={entry.quote}
                         lessonTitle={lesson.title}
                         onJump={onJumpToSelection}
@@ -340,7 +294,7 @@ export function LessonAssistant({
             </div>
           </div>
           {selection && selection.selectedText.trim() && (
-            <SelectionQuote
+            <FragmentQuote
               selection={selection}
               lessonTitle={lesson.title}
               onJump={onJumpToSelection}

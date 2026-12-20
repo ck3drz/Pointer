@@ -1,4 +1,5 @@
 import type { TextAnnotation } from './lib/annotations';
+import type { NoteItem } from './lib/notes';
 export const SCHEMA_ID = 'course-blueprint/v1' as const;
 
 export type LessonType =
@@ -67,7 +68,9 @@ export interface QuizResult {
 export interface CourseProgress {
   done: Record<string, true>;
   notes: Record<string, string>;
+  lessonNoteItems?: Record<string, NoteItem[]>;
   courseNote?: string;
+  courseNoteItems?: NoteItem[];
   blocks?: CustomBlock[];
   quiz?: Record<string, QuizResult>;
   doneAt?: Record<string, number>;

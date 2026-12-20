@@ -219,7 +219,7 @@ export function LoginView({ user, configured }: { user: AuthUser | null; configu
             <h2 className="font-display text-lg">Приватность</h2>
             <p className="mt-2 text-xs leading-relaxed text-muted">
               Данные аккаунта хранятся в Supabase и защищены RLS. Гостевая библиотека остаётся на
-              устройстве; ключ AI-провайдера не синхронизируется.
+              устройстве; запомненный ключ AI-провайдера синхронизируется через ваш аккаунт.
             </p>
           </section>
         </aside>

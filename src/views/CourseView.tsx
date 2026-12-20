@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Course, CourseProgress, CourseTerm } from '../types';
+import type { NoteItem } from '../lib/notes';
 import {
   courseStats,
   flattenCourse,
@@ -37,6 +38,7 @@ interface CourseViewProps {
   course: Course;
   progress?: CourseProgress;
   onCourseNoteChange: (note: string) => void;
+  onCourseNoteItemsChange: (items: NoteItem[]) => void;
   onAddBlock: (title: string, content: string) => void;
   onDeleteBlock: (blockId: string) => void;
   term?: CourseTerm;
@@ -54,6 +56,7 @@ export function CourseView({
   course,
   progress,
   onCourseNoteChange,
+  onCourseNoteItemsChange,
   onAddBlock,
   onDeleteBlock,
   term,
@@ -449,8 +452,10 @@ export function CourseView({
         onClose={() => setDrawerOpen(false)}
         courseTitle={course.title}
         note={progress?.courseNote ?? ''}
+        noteItems={progress?.courseNoteItems ?? []}
         blocks={blocks}
         onNoteChange={onCourseNoteChange}
+        onNoteItemsChange={onCourseNoteItemsChange}
         onAddBlock={onAddBlock}
         onDeleteBlock={onDeleteBlock}
         showNoteHint={Boolean(

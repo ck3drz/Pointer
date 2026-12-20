@@ -533,6 +533,21 @@ details[open] > summary .details-chevron {
   background: color-mix(in srgb, #f4d35e 26%, transparent);
 }
 
+/* Сноска [N] перед фрагментом с заметкой: псевдоэлемент не меняет textContent,
+   поэтому привязка аннотаций по смещениям остаётся точной. */
+.annotation-highlight.annotation-note::before {
+  content: attr(data-footnote);
+  display: inline-block;
+  margin-right: 0.2em;
+  color: var(--color-accent);
+  font-size: 0.68em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: super;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Временная подсветка фрагмента, к которому перешли из цитаты в чате. */
 .annotation-highlight.jump-highlight {
   outline: 2px solid var(--color-accent);
