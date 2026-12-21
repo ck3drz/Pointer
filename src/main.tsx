@@ -5,7 +5,6 @@ import './index.css';
 import { migrateLegacyStorage } from './lib/brand';
 
 migrateLegacyStorage(window.localStorage);
-import 'katex/dist/katex.min.css';
 import { applyTheme, readStoredTheme, resolveTheme } from './lib/theme';
 
 applyTheme(resolveTheme(readStoredTheme(), window.matchMedia('(prefers-color-scheme: dark)').matches));

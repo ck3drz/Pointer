@@ -15,7 +15,7 @@ export function emptyProgress(): CourseProgress {
   return { done: {}, notes: {}, courseNote: '', blocks: [], quiz: {}, doneAt: {} };
 }
 
-function emptyState(): AppState {
+export function emptyState(): AppState {
   return { courses: [], progress: {}, schedule: {} };
 }
 
@@ -23,7 +23,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function normalizeProgress(value: unknown): CourseProgress {
+export function normalizeProgress(value: unknown): CourseProgress {
   const progress = emptyProgress();
   if (!isRecord(value)) return progress;
 
@@ -99,6 +99,15 @@ function normalizeProgress(value: unknown): CourseProgress {
     }
   }
   if (typeof value.lastOpenedAt === 'number') progress.lastOpenedAt = value.lastOpenedAt;
+  if (isRecord(value.readingPositions)) {
+    const readingPositions: Record<string, number> = {};
+    for (const [key, position] of Object.entries(value.readingPositions)) {
+      if (typeof position === 'number' && Number.isFinite(position) && position >= 0) {
+        readingPositions[key] = Math.round(position);
+      }
+    }
+    if (Object.keys(readingPositions).length > 0) progress.readingPositions = readingPositions;
+  }
   return progress;
 }
 
@@ -125,7 +134,7 @@ function normalizeQuiz(value: unknown): Quiz | undefined {
   };
 }
 
-function normalizeCourse(value: unknown): Course | null {
+export function normalizeCourse(value: unknown): Course | null {
   if (!isRecord(value)) return null;
   if (typeof value.id !== 'string' || !value.id) return null;
   if (typeof value.title !== 'string' || !value.title.trim()) return null;

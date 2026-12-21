@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "serve": "node scripts/serve.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "check:hosting": "node scripts/check-hosting.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:full": "node scripts/verify.mjs --e2e"

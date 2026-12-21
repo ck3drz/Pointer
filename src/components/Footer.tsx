@@ -20,6 +20,9 @@ export function Footer() {
           <a href="#/about" className="underline decoration-line underline-offset-4 hover:text-ink">
             О проекте
           </a>
+          <a href="#/settings" className="underline decoration-line underline-offset-4 hover:text-ink">
+            Настройки
+          </a>
           <a href="#/format" className="underline decoration-line underline-offset-4 hover:text-ink">
             Документация
           </a>

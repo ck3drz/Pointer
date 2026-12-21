@@ -21,6 +21,8 @@ interface CourseSidebarProps {
   syncStatus?: CloudSyncStatus;
   syncError?: string | null;
   syncLastSyncedAt?: number | null;
+  lastLocalSavedAt?: number | null;
+  localSaveError?: string | null;
   syncPending?: boolean;
   onRetrySync?: () => void;
   onDownloadBackup?: () => void;
@@ -252,6 +254,8 @@ export function CourseSidebar({
   syncStatus = 'idle',
   syncError = null,
   syncLastSyncedAt = null,
+  lastLocalSavedAt = null,
+  localSaveError = null,
   syncPending = false,
   onRetrySync,
   onDownloadBackup,
@@ -362,6 +366,8 @@ export function CourseSidebar({
             status={syncStatus}
             error={syncError}
             lastSyncedAt={syncLastSyncedAt}
+            lastLocalSavedAt={lastLocalSavedAt}
+            localStorageError={localSaveError}
             pendingChanges={syncPending}
             offline={offline}
             training={syncTraining}

@@ -100,6 +100,7 @@ test('на телефоне док скрывается при открытии 
   await page.goto('/#/demo');
   await page.getByRole('link', { name: /Как работает Python/ }).first().click();
 
+  await expect(page.getByRole('heading', { name: 'Как работает Python' })).toBeVisible();
   const dock = page.getByRole('navigation', { name: 'Нижняя навигация' });
   await expect(dock).toBeVisible();
   await page.getByRole('button', { name: 'AI-ассистент урока' }).click();

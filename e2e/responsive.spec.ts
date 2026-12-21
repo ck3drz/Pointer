@@ -67,6 +67,8 @@ for (const width of viewportWidths) {
       '/#/login',
       '/#/account',
       '/#/account/ai',
+      '/#/settings',
+      '/#/settings?section=backup',
     ];
 
     for (const route of routes) {
@@ -101,11 +103,15 @@ for (const width of viewportWidths) {
       }),
     );
     await page.getByRole('button', { name: 'Импортировать курс' }).click();
+    await expect(page.getByRole('heading', { name: 'Курс готов' })).toBeVisible();
     await expect(
       page.getByRole('heading', {
         name: 'Железнодорожный транспорт: устройство инфраструктуры, организация перевозок и правила безопасности',
       }),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole('button', { name: 'Посмотреть курс' }).click();
     await expect(
       page.getByRole('heading', { name: 'Этап 1. Железная дорога как транспортная система' }),
     ).toBeVisible();
@@ -119,6 +125,7 @@ for (const width of viewportWidths) {
 
     const courseScreens = [
       `/#/course/${courseId}`,
+      `/#/course/${courseId}/ready`,
       `/#/course/${courseId}/lesson/0/0`,
       '/#/schedule',
       '/#/',

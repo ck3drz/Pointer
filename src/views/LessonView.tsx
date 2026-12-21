@@ -15,6 +15,7 @@ import { AnnotationLayer } from '../components/AnnotationLayer';
 import { SparkIcon } from '../components/Icons';
 import { annotationsForLesson, type TextAnnotation } from '../lib/annotations';
 import { describeSelection, jumpToSelection } from '../lib/annotationDom';
+import { extractLessonTaskSections } from '../lib/lessonContent';
 import { consumePendingAiSelection, type AssistantSelection } from '../lib/assistant';
 import { combinedNoteText, type NoteItem } from '../lib/notes';
 import { NoteList } from '../components/NoteList';
@@ -39,6 +40,7 @@ interface LessonViewProps {
   lessonIndex: number;
   onToggleDone: (key: string, done: boolean) => void;
   onNoteChange: (key: string, note: string) => void;
+  onReadingPositionChange: (key: string, position: number) => void;
   onLessonNoteItemsChange: (key: string, items: NoteItem[]) => void;
   onAnnotationsChange: (key: string, next: TextAnnotation[]) => void;
   onQuizComplete: (key: string, result: { score: number; passed: boolean }) => void;
@@ -60,6 +62,7 @@ export function LessonView({
   lessonIndex,
   onToggleDone,
   onNoteChange,
+  onReadingPositionChange,
   onLessonNoteItemsChange,
   onQuizComplete,
   onApplyLesson,
@@ -75,8 +78,12 @@ export function LessonView({
 }: LessonViewProps) {
   const module = course.modules[moduleIndex];
   const lesson = module?.lessons[lessonIndex];
+  const key = lessonKey(moduleIndex, lessonIndex);
+  const note = progress?.notes[key] ?? '';
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const initialNoteRef = useRef(note);
+  const [noteSaved, setNoteSaved] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const proseWrapperRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -125,13 +132,63 @@ export function LessonView({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [outlineOpen]);
+  useEffect(() => {
+    if (note === initialNoteRef.current) return;
+    setNoteSaved(false);
+    const timer = window.setTimeout(() => setNoteSaved(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  useEffect(() => {
+    if (!noteSaved) return;
+    const timer = window.setTimeout(() => setNoteSaved(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [noteSaved]);
+  useEffect(() => {
+    const savedPosition = progress?.readingPositions?.[key] ?? 0;
+    if (!savedPosition || savedPosition <= 0) return;
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedPosition, behavior: 'auto' });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(first);
+      if (second) window.cancelAnimationFrame(second);
+    };
+    // Позицию восстанавливаем один раз при открытии урока.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    let timer = 0;
+    let dirty = false;
+    let lastPosition = window.scrollY;
+    const flush = () => {
+      if (!dirty) return;
+      dirty = false;
+      onReadingPositionChange(key, Math.round(lastPosition));
+    };
+    const onScroll = () => {
+      lastPosition = window.scrollY;
+      dirty = true;
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        flush();
+      }, 400);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+      flush();
+    };
+  }, [key, onReadingPositionChange]);
   if (!module || !lesson) return null;
 
-  const key = lessonKey(moduleIndex, lessonIndex);
   const chatStorageKey = assistantChatStorageKey(chatOwnerId ?? null);
   const chatKey = assistantChatLessonKey(course.id, key);
   const done = Boolean(progress?.done[key]);
-  const note = progress?.notes[key] ?? '';
   const extraNotes = progress?.lessonNoteItems?.[key] ?? [];
   const assistantNotes = combinedNoteText(note, extraNotes);
   const stats = courseStats(course, progress);
@@ -453,6 +510,45 @@ export function LessonView({
         <div className="min-w-0">
           {lesson.content.trim() && (
             <article className="rounded-xl border border-line bg-surface p-5 sm:p-7">
+              {(() => {
+                if (lesson.type !== 'exercise' && lesson.type !== 'project') return null;
+                const sections = extractLessonTaskSections(lesson.content);
+                if (!sections) return null;
+                return (
+                  <section
+                    aria-label="Задание и критерии готовности"
+                    className="mb-5 grid gap-3 rounded-xl border border-accent/25 bg-accent-soft/25 p-4 sm:grid-cols-2"
+                  >
+                    {sections.task && (
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
+                          Задание
+                        </p>
+                        <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-ink">
+                          {sections.task}
+                        </p>
+                      </div>
+                    )}
+                    {sections.criteria.length > 0 && (
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
+                          Критерии готовности
+                        </p>
+                        <ul className="mt-1.5 space-y-1.5 text-sm leading-relaxed text-ink">
+                          {sections.criteria.map((criterion, index) => (
+                            <li key={`${index}-${criterion}`} className="flex items-start gap-2">
+                              <span aria-hidden="true" className="mt-0.5 text-accent">
+                                ✓
+                              </span>
+                              <span>{criterion}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
               <div ref={proseWrapperRef}>
                 <Markdown source={lesson.content} />
               </div>
@@ -564,7 +660,14 @@ export function LessonView({
               placeholder="Конспект, вопросы, что застряло…"
               className="mt-2 w-full resize-y rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
             />
-            <p className="mt-1 text-[11px] text-muted">Сохраняется автоматически</p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+              <span>Сохраняется автоматически</span>
+              {noteSaved && (
+                <span role="status" className="font-medium text-accent">
+                  Сохранено
+                </span>
+              )}
+            </p>
             <NoteList
               items={extraNotes}
               onChange={(next) => onLessonNoteItemsChange(key, next)}
