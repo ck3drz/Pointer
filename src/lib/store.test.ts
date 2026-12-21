@@ -86,6 +86,17 @@ describe('store', () => {
     expect(reloaded?.quiz?.pass_score).toBe(quizLesson?.quiz?.pass_score);
   });
 
+  it('нормализует позиции чтения и отбрасывает некорректные', () => {
+    const storage = memoryStorage();
+    const course = createCourse(demoBlueprint, 'import');
+    const withPositions = {
+      ...emptyProgress(),
+      readingPositions: { '0.0': 412.6, '0.1': -5, bad: 'text' },
+    } as never;
+    saveState({ courses: [course], schedule: {}, progress: { [course.id]: withPositions } }, storage);
+    expect(loadState(storage).progress[course.id].readingPositions).toEqual({ '0.0': 413 });
+  });
+
   it('сохраняет аннотации и отбрасывает битые', () => {
     const storage = memoryStorage();
     const course = createCourse(demoBlueprint, 'import');

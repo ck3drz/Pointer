@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type MouseEvent } from 'react';
+import 'katex/dist/katex.min.css';
 import { copyText } from '../lib/download';
 import { renderMarkdown } from '../lib/markdown';
 

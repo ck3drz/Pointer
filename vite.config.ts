@@ -122,7 +122,13 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/react') || id.includes('/scheduler')) return 'react';
-            if (id.includes('/marked') || id.includes('/dompurify')) return 'markdown';
+            if (
+              id.includes('/marked') ||
+              id.includes('/dompurify') ||
+              id.includes('/katex')
+            ) {
+              return 'markdown';
+            }
             return undefined;
           },
         },

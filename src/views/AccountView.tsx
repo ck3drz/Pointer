@@ -100,6 +100,18 @@ export function AccountView({
         >
           AI-провайдеры
         </a>
+        <a
+          href="#/settings?section=backup"
+          className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          Резервные копии
+        </a>
+        <a
+          href="#/settings"
+          className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          Все настройки
+        </a>
       </nav>
 
       {section === 'ai' ? (

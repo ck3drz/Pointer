@@ -37,6 +37,8 @@ export function Header({
   syncStatus = 'idle',
   syncError = null,
   syncLastSyncedAt = null,
+  lastLocalSavedAt = null,
+  localSaveError = null,
   syncPending = false,
   onRetrySync,
   onDownloadBackup,
@@ -50,6 +52,8 @@ export function Header({
   syncStatus?: CloudSyncStatus;
   syncError?: string | null;
   syncLastSyncedAt?: number | null;
+  lastLocalSavedAt?: number | null;
+  localSaveError?: string | null;
   syncPending?: boolean;
   onRetrySync?: () => void;
   onDownloadBackup?: () => void;
@@ -115,6 +119,13 @@ export function Header({
           >
             О проекте
           </a>
+          <a
+            href="#/settings"
+            className={`${linkClass(route.name === 'settings')} hidden xl:inline-flex`}
+            aria-current={route.name === 'settings' ? 'page' : undefined}
+          >
+            Настройки
+          </a>
           <button
             type="button"
             onClick={toggleTheme}
@@ -142,6 +153,8 @@ export function Header({
             status={syncStatus}
             error={syncError}
             lastSyncedAt={syncLastSyncedAt}
+            lastLocalSavedAt={lastLocalSavedAt}
+            localStorageError={localSaveError}
             pendingChanges={syncPending}
             offline={offline}
             training={syncTraining}

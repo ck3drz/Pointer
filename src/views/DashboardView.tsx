@@ -1,4 +1,4 @@
-import type { Course, CourseProgress } from '../types';
+import type { Course, CourseProgress, Schedule } from '../types';
 import { CourseCard } from '../components/CourseCard';
 import { ProgressRing } from '../components/Progress';
 import { ActivityHeatmap } from '../components/ActivityHeatmap';
@@ -7,15 +7,17 @@ import { OverallPace, TrendSparkline } from '../components/TrendSparkline';
 import { trendSeries } from '../lib/pace';
 import { TYPE_LABEL } from '../lib/lessonTypes';
 import { courseStats, formatMinutes } from '../lib/plan';
+import { getTodayOverview } from '../lib/today';
 import { continueTarget, overviewStats } from '../lib/progressStats';
 import { lessonHref } from '../lib/routes';
 import { plural } from '../lib/text';
 import { AddCourseMenu } from '../components/AddCourseMenu';
-import { ArrowRightIcon } from '../components/Icons';
+import { ArrowRightIcon, CheckIcon } from '../components/Icons';
 
 interface DashboardViewProps {
   courses: Course[];
   progress: Record<string, CourseProgress>;
+  schedule: Schedule;
   onDelete: (course: Course) => void;
   onOpenDemo: () => void;
 }
@@ -24,12 +26,19 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function DashboardView({ courses, progress, onDelete, onOpenDemo }: DashboardViewProps) {
+export function DashboardView({
+  courses,
+  progress,
+  schedule,
+  onDelete,
+  onOpenDemo,
+}: DashboardViewProps) {
   const overview = overviewStats(courses, progress);
   const target = continueTarget(courses, progress);
   const targetStats = target ? courseStats(target.course, progress[target.course.id]) : null;
   const targetTerm = target ? progress[target.course.id]?.term : undefined;
   const today = new Date();
+  const todayInfo = getTodayOverview(courses, progress, schedule, today);
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
@@ -53,6 +62,124 @@ export function DashboardView({ courses, progress, onDelete, onOpenDemo }: Dashb
         </div>
         <AddCourseMenu onOpenDemo={onOpenDemo} />
       </header>
+
+      <section
+        aria-label="Сегодня"
+        className="mt-7 rounded-xl border border-line bg-surface p-5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="text-[10px] text-muted">Сегодня</p>
+            <h2 className="mt-1 font-display text-xl leading-snug">
+              {todayInfo.allDone
+                ? 'Все курсы завершены'
+                : todayInfo.hasSchedule
+                  ? todayInfo.lessons.length > 0
+                    ? `План на сегодня · ${todayInfo.lessons.length} ${plural(todayInfo.lessons.length, ['урок', 'урока', 'уроков'])}`
+                    : 'На сегодня уроков нет'
+                  : 'Расписание ещё не создано'}
+            </h2>
+          </div>
+          <span className="text-xs text-muted">
+            {capitalize(
+              today.toLocaleDateString('ru-RU', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              }),
+            )}
+          </span>
+        </div>
+
+        {todayInfo.allDone ? (
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            Все уроки во всех курсах пройдены. Можно вернуться к заметкам или добавить новый курс.
+          </p>
+        ) : todayInfo.hasSchedule ? (
+          <>
+            {todayInfo.lessons.length > 0 ? (
+              <>
+                <p className="mt-2 text-sm text-muted">
+                  Длительность сегодняшней сессии: {formatMinutes(todayInfo.minutes)}
+                  {todayInfo.remainingMinutes !== todayInfo.minutes
+                    ? ` · осталось ${formatMinutes(todayInfo.remainingMinutes)}`
+                    : ''}
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {todayInfo.lessons.slice(0, 4).map((item) => (
+                    <li key={`${item.courseId}-${item.key}`}>
+                      <a
+                        href={lessonHref(item.courseId, item.moduleIndex, item.lessonIndex)}
+                        className="group flex items-center gap-2.5 rounded-lg border border-line/70 bg-paper/40 px-3 py-2 text-sm transition hover:border-accent/40 hover:bg-accent-soft/25"
+                      >
+                        <span
+                          className={[
+                            'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
+                            item.done
+                              ? 'border-accent bg-accent text-on-accent'
+                              : 'border-line text-transparent',
+                          ].join(' ')}
+                          aria-hidden="true"
+                        >
+                          <CheckIcon className="h-3 w-3" />
+                        </span>
+                        <span className={`min-w-0 flex-1 ${item.done ? 'text-muted' : 'text-ink'}`}>
+                          <span className="wrap-anywhere block font-medium">{item.lesson.title}</span>
+                          <span className="mt-0.5 block text-[11px] text-muted">
+                            {item.courseTitle} · {formatMinutes(item.lesson.estimated_minutes)}
+                          </span>
+                        </span>
+                        <ArrowRightIcon className="h-4 w-4 shrink-0 text-muted/50 transition group-hover:translate-x-0.5 group-hover:text-accent" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+                {todayInfo.lessons.length > 4 && (
+                  <p className="mt-2 text-[11px] text-muted">
+                    И ещё {todayInfo.lessons.length - 4}...
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                По плану на сегодня уроков нет — можно отдохнуть или открыть расписание и перенести
+                занятие.
+              </p>
+            )}
+            {todayInfo.next && (
+              <p className="mt-3 text-xs leading-relaxed text-muted">
+                Ближайший урок:{' '}
+                <a
+                  href={lessonHref(
+                    todayInfo.next.course.id,
+                    todayInfo.next.lesson.moduleIndex,
+                    todayInfo.next.lesson.lessonIndex,
+                  )}
+                  className="font-medium text-accent hover:underline"
+                >
+                  {todayInfo.next.lesson.lesson.title}
+                </a>{' '}
+                · {todayInfo.next.course.title} · {formatMinutes(todayInfo.next.lesson.lesson.estimated_minutes)}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Выберите дату старта, срок и нагрузку — расписание уроков создастся автоматически.
+            </p>
+            {courses[0] && (
+              <a
+                href={`#/course/${courses[0].id}/ready`}
+                className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent transition hover:bg-accent-strong"
+              >
+                Запланировать курс
+                <ArrowRightIcon className="h-4 w-4" />
+              </a>
+            )}
+          </>
+        )}
+      </section>
 
       {target && targetStats ? (
         <a

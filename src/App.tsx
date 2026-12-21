@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { TextAnnotation } from './lib/annotations';
 import type { NoteItem } from './lib/notes';
-import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, Route } from './types';
-import { createCourse, emptyProgress, loadState, saveState, touchCourse } from './lib/store';
+import type { AppState, Course, CourseBlueprint, CourseProgress, CourseTerm, Route, Schedule } from './types';
+import { createCourse, emptyProgress, emptyState, loadState, saveState, touchCourse } from './lib/store';
 import { accountStateKey, loadAccountState } from './lib/syncStorage';
 import { libraryToJson } from './lib/export';
 import { downloadText } from './lib/download';
+import { applyBackup, backupFilename, type BackupMode } from './lib/backup';
+import { readLastLocalSave, writeLastLocalSave } from './lib/storageStatus';
+import { planCourse, type PlanCourseOptions } from './lib/coursePlanning';
+import { shiftQueueWeek } from './lib/scheduleShift';
+import { nextLesson } from './lib/plan';
 import { useCloudSync } from './lib/useCloudSync';
 import type { LessonPatch } from './lib/lessonMaterial';
 import { scheduleKey } from './lib/schedule';
@@ -31,24 +36,27 @@ import { Header } from './components/Header';
 import { CourseSidebar } from './components/CourseSidebar';
 import { MobileNav } from './components/MobileNav';
 import { Footer } from './components/Footer';
-import { AboutView } from './views/AboutView';
-import { LandingView } from './views/LandingView';
 import { LibraryEmptyView } from './components/LibraryEmptyView';
 import { OnboardingStartView } from './components/OnboardingStartView';
-import { DashboardView } from './views/DashboardView';
-import { ScheduleView } from './views/ScheduleView';
-import { AddCourseView } from './views/AddCourseView';
-import { CourseView } from './views/CourseView';
-import { LessonView } from './views/LessonView';
-import { FormatView } from './views/FormatView';
-import { HelpView } from './views/HelpView';
-import { LoginView } from './views/LoginView';
-import { AccountView } from './views/AccountView';
 import { SyncConflictDialog } from './components/SyncConflictDialog';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { CloseIcon } from './components/Icons';
 import { usePwaUpdate } from './lib/usePwaUpdate';
 import { useAiAccountSync } from './lib/useAiAccountSync';
+
+const AboutView = lazy(() => import('./views/AboutView').then((module) => ({ default: module.AboutView })));
+const LandingView = lazy(() => import('./views/LandingView').then((module) => ({ default: module.LandingView })));
+const DashboardView = lazy(() => import('./views/DashboardView').then((module) => ({ default: module.DashboardView })));
+const ScheduleView = lazy(() => import('./views/ScheduleView').then((module) => ({ default: module.ScheduleView })));
+const AddCourseView = lazy(() => import('./views/AddCourseView').then((module) => ({ default: module.AddCourseView })));
+const CourseView = lazy(() => import('./views/CourseView').then((module) => ({ default: module.CourseView })));
+const LessonView = lazy(() => import('./views/LessonView').then((module) => ({ default: module.LessonView })));
+const FormatView = lazy(() => import('./views/FormatView').then((module) => ({ default: module.FormatView })));
+const HelpView = lazy(() => import('./views/HelpView').then((module) => ({ default: module.HelpView })));
+const LoginView = lazy(() => import('./views/LoginView').then((module) => ({ default: module.LoginView })));
+const AccountView = lazy(() => import('./views/AccountView').then((module) => ({ default: module.AccountView })));
+const SettingsView = lazy(() => import('./views/SettingsView').then((module) => ({ default: module.SettingsView })));
+const CourseReadyView = lazy(() => import('./views/CourseReadyView').then((module) => ({ default: module.CourseReadyView })));
 
 function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, '') || '/';
@@ -66,6 +74,9 @@ function parseHash(hash: string): Route {
   if (path === '/demo') return { name: 'demo' };
   if (path === '/login') return { name: 'login' };
   if (path === '/account') return { name: 'account' };
+  if (path === '/settings') {
+    return { name: 'settings', section: params.get('section') ?? undefined };
+  }
   if (path === '/account/ai') {
     return {
       name: 'accountAi',
@@ -73,6 +84,8 @@ function parseHash(hash: string): Route {
       action: params.get('action') ?? undefined,
     };
   }
+  const readyMatch = /^\/course\/([\w-]+)\/ready$/.exec(path);
+  if (readyMatch) return { name: 'ready', id: readyMatch[1] };
   const match = /^\/course\/([\w-]+)$/.exec(path);
   if (match) return { name: 'course', id: match[1] };
   const lessonMatch = /^\/course\/([\w-]+)\/lesson\/(\d+)\/(\d+)$/.exec(path);
@@ -121,6 +134,8 @@ export default function App() {
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
   const [accountLoadError, setAccountLoadError] = useState<string | null>(null);
   const [localStorageError, setLocalStorageError] = useState<string | null>(null);
+  const [lastLocalSavedAt, setLastLocalSavedAt] = useState<number | null>(() => readLastLocalSave());
+  const [scheduleUndo, setScheduleUndo] = useState<Schedule | null>(null);
   const [accountLoadAttempt, setAccountLoadAttempt] = useState(0);
   const onboardingStatusRef = useRef(onboarding.status);
   const [route, setRoute] = useState<Route>(() => {
@@ -169,6 +184,9 @@ export default function App() {
     if (!accountReady) return;
     try {
       saveState(state, undefined, activeUserId ? accountStateKey(activeUserId) : undefined);
+      const savedAt = Date.now();
+      writeLastLocalSave(savedAt);
+      setLastLocalSavedAt(savedAt);
       setLocalStorageError(null);
     } catch (cause) {
       setLocalStorageError(
@@ -234,8 +252,9 @@ export default function App() {
       openDemo();
       return;
     }
-    if (route.name === 'course' || route.name === 'lesson') {
-      const courseId = route.name === 'course' ? route.id : route.courseId;
+    if (route.name === 'ready' || route.name === 'course' || route.name === 'lesson') {
+      const courseId =
+        route.name === 'lesson' ? route.courseId : route.id;
       if (courseId === DEMO_COURSE_ID) ensureDemo();
       touchActiveCourse(courseId);
       advanceOnboarding('open-course');
@@ -297,8 +316,32 @@ export default function App() {
     navigate(
       options?.openFirstLesson
         ? `/course/${course.id}/lesson/0/0`
-        : `/course/${course.id}`,
+        : `/course/${course.id}/ready`,
     );
+  }
+
+  function handlePlanCourse(courseId: string, options: PlanCourseOptions, openFirst: boolean) {
+    const course = state.courses.find((item) => item.id === courseId);
+    if (!course) return;
+    const progress = state.progress[courseId];
+    const plan = planCourse(course, options, progress);
+    const first = nextLesson(course, progress) ?? course.modules[0]?.lessons[0];
+    const firstHref =
+      first && 'moduleIndex' in first
+        ? `/course/${courseId}/lesson/${first.moduleIndex}/${first.lessonIndex}`
+        : `/course/${courseId}/lesson/0/0`;
+    setState((prev) => {
+      const currentProgress = prev.progress[courseId] ?? emptyProgress();
+      return {
+        ...prev,
+        progress: {
+          ...prev.progress,
+          [courseId]: { ...currentProgress, term: plan.term },
+        },
+        schedule: { ...prev.schedule, ...plan.schedule },
+      };
+    });
+    navigate(openFirst ? firstHref : `/course/${courseId}`);
   }
 
   function handleOpenDemo() {
@@ -357,8 +400,32 @@ export default function App() {
   }
 
   function handleDownloadBackup() {
-    const date = new Date().toISOString().slice(0, 10);
-    downloadText(`pointer-backup-${date}.json`, libraryToJson(state), 'application/json');
+    downloadText(backupFilename(), libraryToJson(state), 'application/json');
+  }
+
+  function handleRestoreBackup(backup: AppState, mode: BackupMode) {
+    const next = applyBackup(state, backup, mode);
+    setState(next);
+    setImportResultId(null);
+    if (
+      (route.name === 'course' || route.name === 'ready') &&
+      !next.courses.some((item) => item.id === route.id)
+    ) {
+      navigate('/');
+    } else if (
+      route.name === 'lesson' &&
+      !next.courses.some((item) => item.id === route.courseId)
+    ) {
+      navigate('/');
+    }
+  }
+
+  function handleClearLibrary() {
+    setState(emptyState());
+    setImportResultId(null);
+    if (route.name === 'course' || route.name === 'ready' || route.name === 'lesson') {
+      navigate('/');
+    }
   }
 
   function handleDismissLessonHint() {
@@ -417,6 +484,19 @@ export default function App() {
       delete schedule[scheduleKey(courseId, lessonKey)];
       return { ...prev, schedule };
     });
+  }
+
+  function handleShiftQueueWeek() {
+    const next = shiftQueueWeek(state.courses, state.progress, state.schedule);
+    setScheduleUndo(state.schedule);
+    setState((prev) => ({ ...prev, schedule: next }));
+  }
+
+  function handleUndoWeekShift() {
+    if (!scheduleUndo) return;
+    const previous = scheduleUndo;
+    setScheduleUndo(null);
+    setState((prev) => ({ ...prev, schedule: previous }));
   }
 
   function updateDemoProgress(updater: (progress: CourseProgress) => CourseProgress) {
@@ -483,6 +563,16 @@ export default function App() {
       return { ...progress, notes };
     });
     if (note.trim()) advanceOnboarding('add-note');
+  }
+
+  function handleReadingPositionChange(courseId: string, lessonKeyValue: string, position: number) {
+    updateProgress(courseId, (progress) => ({
+      ...progress,
+      readingPositions: {
+        ...(progress.readingPositions ?? {}),
+        [lessonKeyValue]: Math.max(0, Math.round(position)),
+      },
+    }));
   }
 
   function handleCourseNote(courseId: string, courseNote: string) {
@@ -613,6 +703,9 @@ export default function App() {
           : state.courses.find((course) => course.id === route.courseId)
         : undefined;
   const activeProgress = activeCourse ? progressFor(activeCourse.id) : undefined;
+  const readyCourse =
+    route.name === 'ready' ? state.courses.find((course) => course.id === route.id) : undefined;
+  const readyProgress = readyCourse ? state.progress[readyCourse.id] : undefined;
   const courseWorkspace =
     (route.name === 'course' || route.name === 'lesson') && activeCourse ? activeCourse : null;
 
@@ -657,6 +750,8 @@ export default function App() {
             syncStatus={sync.status}
             syncError={sync.error}
             syncLastSyncedAt={sync.lastSyncedAt}
+            lastLocalSavedAt={lastLocalSavedAt}
+            localSaveError={localStorageError}
             syncPending={sync.pendingChanges}
             onRetrySync={sync.retry}
             onDownloadBackup={handleDownloadBackup}
@@ -672,6 +767,8 @@ export default function App() {
               syncStatus={sync.status}
               syncError={sync.error}
               syncLastSyncedAt={sync.lastSyncedAt}
+              lastLocalSavedAt={lastLocalSavedAt}
+              localSaveError={localStorageError}
               syncPending={sync.pendingChanges}
               onRetrySync={sync.retry}
               onDownloadBackup={handleDownloadBackup}
@@ -689,6 +786,8 @@ export default function App() {
           syncStatus={sync.status}
           syncError={sync.error}
           syncLastSyncedAt={sync.lastSyncedAt}
+          lastLocalSavedAt={lastLocalSavedAt}
+          localSaveError={localStorageError}
           syncPending={sync.pendingChanges}
           onRetrySync={sync.retry}
           onDownloadBackup={handleDownloadBackup}
@@ -716,7 +815,16 @@ export default function App() {
             )}
           </section>
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                className="mx-auto max-w-xl px-5 py-20 text-center text-sm text-muted"
+              >
+                Загружаем экран…
+              </div>
+            }
+          >
             {localStorageError && (
               <p
                 role="alert"
@@ -828,6 +936,7 @@ export default function App() {
               <DashboardView
                 courses={state.courses}
                 progress={state.progress}
+                schedule={state.schedule}
                 onDelete={handleDelete}
                 onOpenDemo={handleOpenDemo}
               />
@@ -841,6 +950,9 @@ export default function App() {
             schedule={state.schedule}
             onMoveLesson={handleMoveLesson}
             onResetLesson={handleResetLesson}
+            onShiftQueueWeek={handleShiftQueueWeek}
+            canUndoWeekShift={scheduleUndo !== null}
+            onUndoWeekShift={handleUndoWeekShift}
           />
         )}
 
@@ -907,6 +1019,44 @@ export default function App() {
           />
         )}
 
+        {route.name === 'settings' && (
+          <SettingsView
+            section={route.section}
+            user={auth.user}
+            configured={auth.configured}
+            syncStatus={sync.status}
+            syncError={sync.error}
+            lastSyncedAt={sync.lastSyncedAt}
+            lastLocalSavedAt={lastLocalSavedAt}
+            localSaveError={localStorageError}
+            pendingChanges={sync.pendingChanges}
+            offline={pwa.offline}
+            onSync={sync.retry}
+            aiSyncStatus={aiSync.status}
+            aiSyncError={aiSync.error}
+            onAiSync={aiSync.retry}
+            aiSignedIn={Boolean(currentUserId)}
+            pwa={pwa}
+            state={state}
+            onDownloadBackup={handleDownloadBackup}
+            onRestoreBackup={handleRestoreBackup}
+            onClearLibrary={handleClearLibrary}
+          />
+        )}
+
+        {route.name === 'ready' &&
+          (readyCourse ? (
+            <CourseReadyView
+              course={readyCourse}
+              progress={readyProgress}
+              existingPlan={Boolean(readyProgress?.term)}
+              onOpenFirstLesson={(options) => handlePlanCourse(readyCourse.id, options, true)}
+              onOpenCourse={() => navigate(`/course/${readyCourse.id}`)}
+            />
+          ) : (
+            <NotFoundView message="Курс не найден — возможно, он был удалён из этой библиотеки." />
+          ))}
+
         {route.name === 'course' &&
           (activeCourse ? (
             <CourseView
@@ -942,6 +1092,9 @@ export default function App() {
               chatOwnerId={activeUserId}
               onToggleDone={(key, done) => handleToggleDone(lessonCourse.id, key, done)}
               onNoteChange={(key, note) => handleNoteChange(lessonCourse.id, key, note)}
+              onReadingPositionChange={(key, position) =>
+                handleReadingPositionChange(lessonCourse.id, key, position)
+              }
               onLessonNoteItemsChange={(key, items) =>
                 handleLessonNoteItems(lessonCourse.id, key, items)
               }
@@ -968,7 +1121,7 @@ export default function App() {
           ))}
 
         {route.name === 'notFound' && <NotFoundView />}
-          </>
+          </Suspense>
         )}
       </main>
 
@@ -978,6 +1131,7 @@ export default function App() {
           !pwa.updateDismissed &&
           route.name !== 'account' &&
           route.name !== 'accountAi' &&
+          route.name !== 'settings' &&
           (!accountReady || sync.conflicts.length === 0)
         }
         onUpdate={pwa.applyUpdate}

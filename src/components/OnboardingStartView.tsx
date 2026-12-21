@@ -6,18 +6,20 @@ const PATHS: Array<{
   title: string;
   text: string;
   icon: typeof SparkIcon;
+  primary?: boolean;
 }> = [
-  {
-    path: 'ai',
-    title: 'Создать курс с помощью AI',
-    text: 'Сформируем структуру курса по теме и цели.',
-    icon: SparkIcon,
-  },
   {
     path: 'import',
     title: 'Импортировать готовый курс',
-    text: 'Загрузите JSON или вставьте ответ нейросети.',
+    text: 'Загрузите JSON или вставьте ответ нейросети — первый урок откроется сразу после проверки.',
     icon: UploadIcon,
+    primary: true,
+  },
+  {
+    path: 'ai',
+    title: 'Создать курс с помощью AI',
+    text: 'Сформируем структуру курса по теме и цели. Нужен ваш ключ провайдера.',
+    icon: SparkIcon,
   },
   {
     path: 'demo',
@@ -56,8 +58,8 @@ export function OnboardingStartView({
         Как начнём?
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-        Выберите один путь — остальное объясним по ходу дела. Обучение можно пропустить в любой
-        момент.
+        Выберите, с чего удобнее начать. Регистрация и AI не обязательны: готовый курс можно
+        импортировать и учиться локально. Обучение можно пропустить в любой момент.
       </p>
 
       {inProgress && state.path && (
@@ -87,9 +89,19 @@ export function OnboardingStartView({
               key={item.path}
               type="button"
               onClick={() => onChoosePath(item.path)}
-              className="group flex min-h-16 w-full items-start gap-4 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent/45 hover:bg-accent-soft/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:items-center sm:p-5"
+              className={[
+                'group flex min-h-16 w-full items-start gap-4 rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:items-center sm:p-5',
+                item.primary
+                  ? 'border-accent/45 bg-accent-soft/40 hover:border-accent hover:bg-accent-soft/65'
+                  : 'border-line bg-surface hover:border-accent/45 hover:bg-accent-soft/30',
+              ].join(' ')}
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <span
+                className={[
+                  'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                  item.primary ? 'bg-accent text-on-accent' : 'bg-accent-soft text-accent',
+                ].join(' ')}
+              >
                 <Icon className="h-5 w-5" />
               </span>
               <span className="min-w-0 flex-1">

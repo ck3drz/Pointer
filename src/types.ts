@@ -75,6 +75,8 @@ export interface CourseProgress {
   quiz?: Record<string, QuizResult>;
   doneAt?: Record<string, number>;
   lastOpenedAt?: number;
+  /** Позиция чтения по ключу урока (`<moduleIndex>.<lessonIndex>`) в пикселях прокрутки. */
+  readingPositions?: Record<string, number>;
   term?: CourseTerm;
   annotations?: TextAnnotation[];
 }
@@ -113,6 +115,8 @@ export type Route =
   | { name: 'login' }
   | { name: 'account' }
   | { name: 'accountAi'; returnTo?: string; action?: string }
+  | { name: 'settings'; section?: string }
+  | { name: 'ready'; id: string }
   | { name: 'course'; id: string }
   | {
       name: 'lesson';

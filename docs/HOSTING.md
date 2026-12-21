@@ -9,7 +9,7 @@ pnpm install --frozen-lockfile
 pnpm verify
 ```
 
-`pnpm verify` запускает unit-тесты, проверку типов, production-сборку и `pnpm check:hosting`; `pnpm verify:full` добавляет браузерные тесты Playwright (перед первым запуском: `pnpm exec playwright install chromium`).
+`pnpm verify` запускает unit-тесты, проверку типов, production-сборку, проверку gzip-бюджета и PWA precache (`pnpm check:bundle`) и `pnpm check:hosting`; `pnpm verify:full` добавляет браузерные тесты Playwright (перед первым запуском: `pnpm exec playwright install chromium`). Стартовый JS-бюджет — ориентир 150 kB gzip, потолок 165 kB gzip; тяжёлые экраны и Markdown/KaTeX грузятся лениво, а service worker обязан прекешировать lazy-чанки для офлайна.
 
 После сборки в `dist/` лежат `index.html`, хэшированные файлы в `assets/`, `favicon.svg`, `robots.txt`, `schema/`, PWA-файлы (`manifest.webmanifest`, `sw.js`, `pwa-*.png`, `apple-touch-icon-180x180.png`) и файлы заголовков. Каталог `dist/` в git не хранится.
 
@@ -21,8 +21,8 @@ pnpm verify
 - `vercel.json` — сборка, кэш и заголовки безопасности для Vercel;
 - `public/_headers` — те же заголовки для Netlify и Cloudflare Pages;
 - meta CSP в production-сборке (`vite.config.ts`) — замена заголовкам на GitHub Pages;
-- `.github/workflows/ci.yml` — `pnpm verify:full` (тесты, типы, сборка, `check:hosting` и Playwright) на push и pull request;
-- `.github/workflows/deploy-pages.yml` — публикация на GitHub Pages.
+- `.github/workflows/ci.yml` — `pnpm verify:full` (тесты, типы, сборка, `check:bundle`, `check:hosting` и Playwright) на push и pull request;
+- `.github/workflows/deploy-pages.yml` — публикация на GitHub Pages (preview/portfolio; для production с полноценными HTTP-заголовками используйте Netlify, Vercel или Cloudflare Pages).
 
 Проверить, что политики безопасности в `public/_headers`, `vercel.json` и meta-теге собранной страницы не разъехались:
 
@@ -53,7 +53,7 @@ pnpm check:hosting
 2. Netlify прочитает `netlify.toml`: команда `pnpm build`, каталог `dist`.
 3. Нажмите **Deploy**.
 
-`public/_headers` автоматически добавит CSP, `Referrer-Policy`, `nosniff`, `Permissions-Policy` и кэширование. Проверить заголовки можно так:
+`public/_headers` автоматически добавит CSP, HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP и кэширование. Полноценные HTTP-заголовки — причина использовать Netlify/Vercel/Cloudflare Pages как production-хостинг; GitHub Pages остаётся preview/portfolio-вариантом. Проверить заголовки можно так:
 
 ```bash
 curl -I https://ваш-домен.netlify.app/
@@ -189,8 +189,8 @@ server {
 
 ```text
 default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self';
-style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';
-worker-src 'self'; manifest-src 'self';
+style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline';
+img-src 'self' data:; font-src 'self'; worker-src 'self'; manifest-src 'self';
 connect-src 'self' https: http://localhost:* http://127.0.0.1:* https://*.supabase.co;
 form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 ```
@@ -204,7 +204,7 @@ form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 - `worker-src 'self'` и `manifest-src 'self'` обязательны для service worker и манифеста; без них установка PWA не работает. `check:hosting` проверяет обе директивы;
 - meta CSP добавляется только в сборку: в исходном `index.html` её быть не должно, иначе Vite dev заблокирует инлайновый preamble Fast Refresh. Это тоже проверяет `check:hosting`;
 - `img-src 'self' data:` намеренно не разрешает внешние картинки из Markdown. Это защищает от трекинга; при необходимости ослабьте политику осознанно;
-- `style-src 'unsafe-inline'` нужен из-за inline-стилей прогресс-баров и вертикальной вёрстки формул KaTeX; шрифты KaTeX лежат локально в сборке и не требуют CDN;
+- `style-src 'unsafe-inline'` нужен из-за inline-стилей прогресс-баров и вертикальной вёрстки формул KaTeX; `style-src-elem 'self'` запрещает внешние/инлайновые таблицы стилей, а `style-src-attr 'unsafe-inline'` разрешает только style-атрибуты. Шрифты KaTeX лежат локально в сборке и не требуют CDN;
 - Markdown санитизируется через DOMPurify, CSP — дополнительный слой защиты;
 - не добавляйте общий ключ AI-провайдера в сборку и не проксируйте его через статический хостинг: ключ должен оставаться у пользователя.
 

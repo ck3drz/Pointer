@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { Course, CourseProgress, Schedule } from '../types';
 import { buildMonthPlan, DAILY_MINUTES } from '../lib/monthPlan';
-import { dateKey, MONTHS_NOMINATIVE, WEEKDAYS_SHORT } from '../lib/dates';
+import { addDays, dateKey, MONTHS_NOMINATIVE, WEEKDAYS_SHORT } from '../lib/dates';
 import { formatMinutes } from '../lib/plan';
 import { lessonHref } from '../lib/routes';
 import { plural } from '../lib/text';
@@ -35,6 +35,8 @@ export function MonthCalendar({
   });
   const [selectedIso, setSelectedIso] = useState(() => dateKey(new Date()));
   const [dropIso, setDropIso] = useState<string | null>(null);
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const [menuDate, setMenuDate] = useState('');
 
   const plan = useMemo(
     () => buildMonthPlan(courses, progress, schedule, new Date(), monthDate),
@@ -283,71 +285,177 @@ export function MonthCalendar({
               const moved =
                 !item.done && Boolean(schedule[scheduleKey(item.courseId, item.key)]);
 
+              const itemKey = `${item.courseId}::${item.key}`;
+              const menuOpen = menuKey === itemKey;
+              const todayIso = dateKey(new Date());
               return (
-                <li key={`${item.courseId}-${item.key}`} className="flex min-w-0 items-stretch gap-1">
-                  <a
-                    href={lessonHref(item.courseId, item.moduleIndex, item.lessonIndex)}
-                    draggable={!item.done}
-                    onDragStart={(event) => {
-                      if (item.done) return;
-                      const payload = JSON.stringify({ courseId: item.courseId, key: item.key });
-                      event.dataTransfer.setData('application/json', payload);
-                      event.dataTransfer.setData('text/plain', `${item.courseId}::${item.key}`);
-                      event.dataTransfer.effectAllowed = 'move';
-                    }}
-                    className={[
-                      'group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-line/70 bg-paper/40 px-3 py-2.5 transition hover:border-accent/40 hover:bg-accent-soft/20',
-                      item.done ? '' : 'cursor-grab active:cursor-grabbing',
-                    ].join(' ')}
-                  >
-                    <span
+                <li key={`${item.courseId}-${item.key}`} className="min-w-0">
+                  <div className="flex min-w-0 items-stretch gap-1">
+                    <a
+                      href={lessonHref(item.courseId, item.moduleIndex, item.lessonIndex)}
+                      draggable={!item.done}
+                      onDragStart={(event) => {
+                        if (item.done) return;
+                        const payload = JSON.stringify({ courseId: item.courseId, key: item.key });
+                        event.dataTransfer.setData('application/json', payload);
+                        event.dataTransfer.setData('text/plain', `${item.courseId}::${item.key}`);
+                        event.dataTransfer.effectAllowed = 'move';
+                      }}
                       className={[
-                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border',
-                        item.done
-                          ? 'border-accent bg-accent text-on-accent'
-                          : 'border-line text-transparent',
+                        'group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-line/70 bg-paper/40 px-3 py-2.5 transition hover:border-accent/40 hover:bg-accent-soft/20',
+                        item.done ? '' : 'cursor-grab active:cursor-grabbing',
                       ].join(' ')}
                     >
-                      <CheckIcon className="h-3.5 w-3.5" />
-                    </span>
+                      <span
+                        className={[
+                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border',
+                          item.done
+                            ? 'border-accent bg-accent text-on-accent'
+                            : 'border-line text-transparent',
+                        ].join(' ')}
+                      >
+                        <CheckIcon className="h-3.5 w-3.5" />
+                      </span>
 
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`wrap-anywhere min-w-0 flex-1 text-sm font-medium ${
-                            item.done ? 'text-muted' : 'text-ink'
-                          }`}
-                        >
-                          {item.lesson.title}
-                        </span>
-                        {moved && (
-                          <span className="shrink-0 rounded-lg bg-accent-soft px-1.5 py-0.5 text-[9px] tracking-wide text-accent">
-                            перенесён
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={`wrap-anywhere min-w-0 flex-1 text-sm font-medium ${
+                              item.done ? 'text-muted' : 'text-ink'
+                            }`}
+                          >
+                            {item.lesson.title}
                           </span>
-                        )}
+                          {moved && (
+                            <span className="shrink-0 rounded-lg bg-accent-soft px-1.5 py-0.5 text-[9px] tracking-wide text-accent">
+                              перенесён
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-muted">
+                          {item.courseTitle} · {item.moduleTitle}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-muted">
-                        {item.courseTitle} · {item.moduleTitle}
+
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted">
+                        <ClockIcon className="h-3 w-3" />
+                        {item.lesson.estimated_minutes} мин
                       </span>
-                    </span>
+                      <ArrowRightIcon className="h-4 w-4 shrink-0 text-muted/50 transition group-hover:translate-x-0.5 group-hover:text-accent" />
+                    </a>
 
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted">
-                      <ClockIcon className="h-3 w-3" />
-                      {item.lesson.estimated_minutes} мин
-                    </span>
-                    <ArrowRightIcon className="h-4 w-4 shrink-0 text-muted/50 transition group-hover:translate-x-0.5 group-hover:text-accent" />
-                  </a>
+                    {!item.done && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuKey(menuOpen ? null : itemKey);
+                          setMenuDate(selected.iso);
+                        }}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        aria-label={`Перенести урок «${item.lesson.title}»`}
+                        title="Перенести на другой день"
+                        className="flex w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-accent/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      >
+                        ⋯
+                      </button>
+                    )}
+                    {moved && (
+                      <button
+                        type="button"
+                        onClick={() => onResetLesson(item.courseId, item.key)}
+                        aria-label={`Вернуть урок «${item.lesson.title}» в авто-план`}
+                        title="Вернуть в авто-план"
+                        className="flex w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-accent/40 hover:text-ink"
+                      >
+                        ↺
+                      </button>
+                    )}
+                  </div>
 
-                  {moved && (
-                    <button
-                      type="button"
-                      onClick={() => onResetLesson(item.courseId, item.key)}
-                      aria-label={`Вернуть урок «${item.lesson.title}» в авто-план`}
-                      title="Вернуть в авто-план"
-                      className="flex w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-accent/40 hover:text-ink"
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      aria-label={`Перенести урок «${item.lesson.title}»`}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          setMenuKey(null);
+                        }
+                      }}
+                      className="mt-1.5 rounded-xl border border-line bg-surface p-3"
                     >
-                      ↺
-                    </button>
+                      <p className="text-[11px] text-muted">Перенести на день</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {[1, 2, 3, 7].map((offset) => {
+                          const date = addDays(selected.date, offset);
+                          const iso = dateKey(date);
+                          return (
+                            <button
+                              key={offset}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                onMoveLesson(item.courseId, item.key, iso);
+                                setSelectedIso(iso);
+                                setMenuKey(null);
+                              }}
+                              className="min-h-10 rounded-lg border border-line bg-paper/50 px-2.5 py-1.5 text-xs text-ink transition hover:border-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                            >
+                              {offset === 1 ? 'Завтра' : `Через ${offset} дн.`} ·{' '}
+                              {date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-end gap-2">
+                        <label className="text-[11px] text-muted">
+                          Другая дата
+                          <input
+                            type="date"
+                            value={menuDate}
+                            min={todayIso}
+                            onChange={(event) => setMenuDate(event.target.value)}
+                            className="mt-1 block min-h-10 rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={!menuDate || menuDate < todayIso}
+                          onClick={() => {
+                            onMoveLesson(item.courseId, item.key, menuDate);
+                            setSelectedIso(menuDate);
+                            setMenuKey(null);
+                          }}
+                          className="min-h-10 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Перенести
+                        </button>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {moved && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              onResetLesson(item.courseId, item.key);
+                              setMenuKey(null);
+                            }}
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink transition hover:border-accent/40"
+                          >
+                            Отменить перенос
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setMenuKey(null)}
+                          className="min-h-10 rounded-lg px-2 py-1.5 text-xs text-muted transition hover:text-ink"
+                        >
+                          Закрыть меню
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </li>
               );

@@ -38,6 +38,7 @@ import {
   type ChatTokenUsage,
 } from '../lib/aiApi';
 import { formatMinutes } from '../lib/plan';
+import { reshapeBlueprint } from '../lib/blueprintEdit';
 import { TYPE_LABEL } from '../lib/lessonTypes';
 import { plural } from '../lib/text';
 import type { ValidationIssue } from '../lib/validate';
@@ -976,6 +977,83 @@ export function AiGenerateView({
                     Изменить план
                   </button>
                 </div>
+              )}
+
+              {skeletonReady && !isBusy && (
+                <details className="mt-4 rounded-xl border border-line bg-surface p-3">
+                  <summary className="cursor-pointer select-none text-xs font-medium text-ink">
+                    Изменить название, модули и объём
+                  </summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <label className="text-[11px] text-muted">
+                      Название курса
+                      <input
+                        type="text"
+                        value={blueprint.title}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setBlueprint((current) =>
+                            current ? reshapeBlueprint(current, { title: value }) : current,
+                          );
+                        }}
+                        className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
+                      />
+                    </label>
+                    <label className="text-[11px] text-muted">
+                      Модулей
+                      <select
+                        value={blueprint.modules.length}
+                        onChange={(event) => {
+                          const value = Number(event.target.value);
+                          setBlueprint((current) =>
+                            current ? reshapeBlueprint(current, { moduleCount: value }) : current,
+                          );
+                        }}
+                        className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
+                      >
+                        {Array.from(
+                          { length: Math.max(12, blueprint.modules.length) },
+                          (_, index) => index + 1,
+                        ).map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-muted">
+                      Уроков в каждом модуле
+                      <select
+                        value={blueprint.modules[0]?.lessons.length ?? 1}
+                        onChange={(event) => {
+                          const value = Number(event.target.value);
+                          setBlueprint((current) =>
+                            current ? reshapeBlueprint(current, { lessonsPerModule: value }) : current,
+                          );
+                        }}
+                        className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15"
+                      >
+                        {Array.from(
+                          {
+                            length: Math.max(
+                              20,
+                              ...blueprint.modules.map((module) => module.lessons.length),
+                            ),
+                          },
+                          (_, index) => index + 1,
+                        ).map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                    Готовый текст уроков сохраняется, если урок не попал под сокращение. Новые уроки
+                    создаются заготовками — материалы можно сгенерировать после.
+                  </p>
+                </details>
               )}
 
               {warnings.length > 0 && (

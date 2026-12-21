@@ -86,6 +86,63 @@ if (!/^\/manifest\.webmanifest\s*\n\s+Cache-Control:\s*no-cache/m.test(headersFi
   fail('В public/_headers нет no-cache для /manifest.webmanifest.');
 }
 
+function parseHeaderBlocks(source) {
+  const blocks = [];
+  let current = null;
+  for (const line of source.split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      current = { path: line.trim(), headers: new Map() };
+      blocks.push(current);
+      continue;
+    }
+    const colon = line.indexOf(':');
+    if (current && colon !== -1) {
+      current.headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    }
+  }
+  return blocks;
+}
+
+const REQUIRED_SECURITY_HEADERS = [
+  ['Strict-Transport-Security', /max-age=\d{7,}/],
+  ['X-Frame-Options', /^(DENY|SAMEORIGIN)$/i],
+  ['X-Content-Type-Options', /^nosniff$/i],
+  ['Referrer-Policy', /strict-origin-when-cross-origin/i],
+  ['Permissions-Policy', /camera=\(\)/],
+  ['Cross-Origin-Opener-Policy', /same-origin/i],
+  ['Cross-Origin-Resource-Policy', /same-origin/i],
+];
+
+const headersBlocks = parseHeaderBlocks(headersFile);
+const headersGlobal = headersBlocks.find((block) => block.path === '/*');
+if (!headersGlobal) fail('В public/_headers нет глобального блока /*.');
+const vercelHeadersMap = new Map(
+  (globalRule?.headers ?? []).map((header) => [header.key.toLowerCase(), String(header.value)]),
+);
+for (const [name, pattern] of REQUIRED_SECURITY_HEADERS) {
+  const headerValue = headersGlobal.headers.get(name);
+  if (!headerValue || !pattern.test(headerValue)) {
+    fail(`В public/_headers нет корректного заголовка ${name}.`);
+  }
+  const vercelValue = vercelHeadersMap.get(name.toLowerCase());
+  if (!vercelValue || !pattern.test(vercelValue)) {
+    fail(`В vercel.json нет корректного заголовка ${name}.`);
+  }
+}
+
+const headersAssets = headersBlocks.find((block) => block.path === '/assets/*');
+if (headersAssets?.headers.get('Cache-Control') !== 'public, max-age=31536000, immutable') {
+  fail('В public/_headers нет годового immutable-кэша для /assets/*.');
+}
+const headersRoot = headersBlocks.find((block) => block.path === '/');
+if (headersRoot?.headers.get('Cache-Control') !== 'no-cache') {
+  fail('В public/_headers нет no-cache для корня /.');
+}
+const vercelRoot = vercel.headers?.find((rule) => rule.source === '/');
+const vercelRootCache = vercelRoot?.headers?.find((header) => header.key === 'Cache-Control')?.value;
+if (vercelRootCache !== 'no-cache') fail('В vercel.json нет no-cache для корня /.');
+
 const swRule = vercel.headers?.find((rule) => rule.source === '/sw.js');
 const swCache = swRule?.headers?.find((header) => header.key === 'Cache-Control')?.value;
 if (swCache !== 'no-cache') fail('В vercel.json нет no-cache для /sw.js.');

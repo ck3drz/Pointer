@@ -35,11 +35,14 @@ test('сценарий импорта проходит шаги обучения
   await page.getByRole('button', { name: 'Подставить демо' }).click();
   await page.getByRole('button', { name: 'Импортировать курс' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Курс импортирован' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Открыть первый урок' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/course\/.+\/ready/);
+  await expect(page.getByRole('heading', { name: 'Курс готов' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Python за 4 недели' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Открыть первый урок', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Посмотреть курс' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Посмотреть курс' }).click();
+  await expect(page).toHaveURL(/#\/course\/[^/]+$/);
   await expect(page.getByRole('heading', { name: 'Курс импортирован' })).toHaveCount(0);
   await expect(page.getByText(/Освоение поинтера · 1 из 5/)).toBeVisible();
 

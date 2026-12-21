@@ -55,7 +55,8 @@ describe('export', () => {
         new Date('2026-12-19T10:00:00.000Z'),
       ),
     ) as Record<string, unknown>;
-    expect(backup.schema).toBe('pointer-backup/v1');
+    expect(backup.schema).toBe('pointer-backup/v2');
+    expect(backup.version).toBe(2);
     expect(backup.exportedAt).toBe('2026-12-19T10:00:00.000Z');
     expect((backup.courses as Course[])[0].id).toBe('internal-id');
     expect((backup.progress as Record<string, CourseProgress>)[course.id].notes['0.0']).toBe(

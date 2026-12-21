@@ -68,6 +68,7 @@ const steps = [
   { title: 'Unit-тесты (Vitest)', file: bins.vitest, args: ['run'] },
   { title: 'Проверка типов (tsc)', file: bins.tsc, args: ['--noEmit'] },
   { title: 'Production-сборка (Vite)', file: bins.vite, args: ['build'] },
+  { title: 'Проверка gzip-бюджета и PWA precache', file: resolve(root, 'scripts/check-bundle.mjs'), args: [] },
   { title: 'Проверка PWA и CSP хостинга', file: resolve(root, 'scripts/check-hosting.mjs'), args: [] },
 ];
 

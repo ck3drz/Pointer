@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { AuthUser } from '../lib/auth';
 import type { CloudSyncStatus } from '../lib/useCloudSync';
-import { resolveCloudIndicator, type CloudIndicatorKind } from '../lib/syncStatus';
+import { formatSyncMoment, type CloudIndicatorKind } from '../lib/syncStatus';
+import { resolveStorageStatus } from '../lib/storageStatus';
 import { ArrowRightIcon, CloseIcon, DownloadIcon } from './Icons';
 
 function CloudIcon({ kind, className }: { kind: CloudIndicatorKind; className?: string }) {
@@ -61,6 +62,8 @@ export interface CloudStatusProps {
   /** Технический текст ошибки остаётся в аккаунте и не показывается по умолчанию. */
   error?: string | null;
   lastSyncedAt?: number | null;
+  lastLocalSavedAt?: number | null;
+  localStorageError?: string | null;
   pendingChanges?: boolean;
   offline: boolean;
   /** Один раз показывает, что облачный индикатор можно открыть. */
@@ -79,6 +82,8 @@ export function CloudStatus({
   authEnabled,
   status,
   lastSyncedAt = null,
+  lastLocalSavedAt = null,
+  localStorageError = null,
   pendingChanges = false,
   offline,
   training = false,
@@ -121,29 +126,51 @@ export function CloudStatus({
     };
   }, [open]);
 
-  const view = resolveCloudIndicator({
+  const storageView = resolveStorageStatus({
     signedIn: Boolean(user),
+    authEnabled,
     offline,
-    status,
+    cloudStatus: status,
     pendingChanges,
+    lastLocalSavedAt,
     lastSyncedAt,
+    localSaveError: localStorageError,
     now,
   });
+  const kind: CloudIndicatorKind =
+    storageView.status === 'error'
+      ? 'error'
+      : offline
+        ? 'offline'
+        : storageView.status === 'local-only'
+          ? 'guest'
+          : storageView.status === 'local-saved'
+            ? 'pending'
+            : storageView.status === 'offline-pending'
+              ? 'offline'
+              : storageView.status;
+  const lastSyncText = lastSyncedAt === null ? null : formatSyncMoment(lastSyncedAt, now);
+  const view = {
+    kind,
+    label: storageView.label,
+    accessibleLabel: storageView.accessibleLabel,
+    lastSyncText,
+  };
   const buttonLabel = training
     ? `${view.accessibleLabel}. Есть подсказка обучения`
     : view.accessibleLabel;
 
   const panel = (() => {
-    switch (view.kind) {
+    switch (kind) {
       case 'offline':
         return {
           title: 'Офлайн-режим',
-          body: 'Локальные изменения не потеряются и будут отправлены, когда соединение восстановится.',
+          body: `Локальные изменения не потеряются и будут отправлены, когда соединение восстановится. ${storageView.where}`,
         };
       case 'error':
         return {
           title: 'Ошибка синхронизации',
-          body: 'Изменения сохранены локально и не потеряются. Повторите попытку, когда соединение восстановится.',
+          body: `${storageView.where} Изменения сохранены локально и не потеряются. Повторите попытку, когда соединение восстановится.`,
         };
       case 'conflict':
         return {
@@ -157,14 +184,17 @@ export function CloudStatus({
         };
       case 'pending':
         return {
-          title: 'Ожидает отправки',
-          body: 'Есть неотправленные изменения. Они сохранены локально и будут отправлены в аккаунт автоматически.',
+          title: storageView.status === 'local-saved' ? 'Сохранено локально' : 'Ожидает отправки',
+          body:
+            storageView.status === 'local-saved'
+              ? `${storageView.where} ${storageView.queueText}`
+              : 'Есть неотправленные изменения. Они сохранены локально и будут отправлены в аккаунт автоматически.',
         };
       case 'synced':
         return {
           title: 'Синхронизация',
-          body: view.lastSyncText
-            ? `Синхронизировано ${view.lastSyncText}. Все изменения сохранены в аккаунте и на этом устройстве.`
+          body: lastSyncText
+            ? `Синхронизировано ${lastSyncText}. Все изменения сохранены в аккаунте и на этом устройстве.`
             : 'Все изменения сохранены в аккаунте и на этом устройстве.',
         };
       default:
@@ -239,6 +269,20 @@ export function CloudStatus({
             </button>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted">{panel.body}</p>
+          <dl className="mt-3 space-y-1.5 text-xs leading-relaxed text-muted">
+            <div>
+              <dt className="inline text-muted">Где сохранено: </dt>
+              <dd className="inline text-ink">{storageView.where}</dd>
+            </div>
+            <div>
+              <dt className="inline text-muted">Очередь: </dt>
+              <dd className="inline text-ink">{storageView.queueText}</dd>
+            </div>
+            <div>
+              <dt className="inline text-muted">Последнее локальное сохранение: </dt>
+              <dd className="inline text-ink">{storageView.lastSavedText}</dd>
+            </div>
+          </dl>
           {view.kind !== 'synced' &&
             view.kind !== 'guest' &&
             user &&
@@ -284,26 +328,34 @@ export function CloudStatus({
                 Повторить
               </button>
             )}
-            {(view.kind === 'error' || view.kind === 'offline' || view.kind === 'conflict') &&
-              onDownloadBackup && (
+            {(view.kind === 'pending' || view.kind === 'error' || view.kind === 'offline' || view.kind === 'conflict') &&
+              onRetry &&
+              view.kind !== 'error' && (
                 <button
                   type="button"
-                  onClick={onDownloadBackup}
+                  onClick={onRetry}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  <DownloadIcon className="h-3.5 w-3.5" />
-                  Скачать резервную копию
+                  Синхронизировать сейчас
                 </button>
               )}
-            {view.kind === 'pending' && onRetry && (
+            {onDownloadBackup && (
               <button
                 type="button"
-                onClick={onRetry}
+                onClick={onDownloadBackup}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               >
-                Синхронизировать сейчас
+                <DownloadIcon className="h-3.5 w-3.5" />
+                Скачать резервную копию
               </button>
             )}
+            <a
+              href="#/settings?section=backup"
+              onClick={close}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Восстановить из копии
+            </a>
             {view.kind === 'guest' && authEnabled && (
               <a
                 href="#/login"

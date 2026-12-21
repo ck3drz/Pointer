@@ -12,23 +12,24 @@ export function LibraryEmptyView({ onOpenDemo }: { onOpenDemo: () => void }) {
         В вашей библиотеке пока нет курсов
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-        Создайте курс с AI или импортируйте готовый план.
+        Импортируйте готовый план, создайте курс с AI или посмотрите демо. Регистрация не нужна:
+        библиотека сохраняется в этом браузере.
       </p>
 
       <div className="mt-7 flex flex-wrap items-center gap-3">
         <a
-          href="#/ai"
+          href="#/import"
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
         >
-          <SparkIcon className="h-4 w-4" />
-          Создать курс
+          <UploadIcon className="h-4 w-4" />
+          Импортировать курс
         </a>
         <a
-          href="#/import"
+          href="#/ai"
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-5 py-2.5 text-sm font-medium text-ink transition hover:border-accent/40 hover:bg-accent-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
-          <UploadIcon className="h-4 w-4 text-muted" />
-          Импортировать
+          <SparkIcon className="h-4 w-4 text-muted" />
+          Создать с помощью AI
         </a>
         <button
           type="button"
@@ -40,13 +41,21 @@ export function LibraryEmptyView({ onOpenDemo }: { onOpenDemo: () => void }) {
         </button>
       </div>
 
-      <a
-        href="#/welcome"
-        className="mt-7 inline-flex items-center gap-1.5 text-xs text-muted transition hover:text-ink"
-      >
-        Как это работает
-        <ArrowRightIcon className="h-3.5 w-3.5" />
-      </a>
+      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+        <a
+          href="#/settings?section=backup"
+          className="inline-flex items-center gap-1.5 transition hover:text-ink"
+        >
+          Восстановить из копии
+        </a>
+        <a
+          href="#/welcome"
+          className="inline-flex items-center gap-1.5 transition hover:text-ink"
+        >
+          Как это работает
+          <ArrowRightIcon className="h-3.5 w-3.5" />
+        </a>
+      </div>
     </section>
   );
 }
