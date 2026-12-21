@@ -1,5 +1,6 @@
 import type { EmailOtpType, SupabaseClient, User } from '@supabase/supabase-js';
 import { loadSupabase } from './supabase';
+import { clearSensitiveLocalData } from './privacy';
 
 export interface AuthUser {
   id: string;
@@ -10,6 +11,8 @@ export const AUTH_ERROR_KEY = 'pointer/auth-error';
 
 /** Supabase по умолчанию разрешает 6 символов; 8 — наш минимум. */
 export const MIN_PASSWORD_LENGTH = 8;
+/** Ограничиваем длину, чтобы гигантская строка не уходила в форму входа. */
+export const MAX_PASSWORD_LENGTH = 256;
 
 export function toAuthUser(user: User | null | undefined): AuthUser | null {
   if (!user) return null;
@@ -51,7 +54,9 @@ export function describeAuthError(message?: string | null): string {
     return 'Ссылка открыта не там, где запрашивали вход. Запросите новую и вставьте её в приложение, не открывая.';
   }
   if (has('email not confirmed')) return 'Почта ещё не подтверждена — откройте письмо со ссылкой.';
-  if (has('user already registered')) return 'Аккаунт с этой почтой уже есть — войдите в него.';
+  if (has('user already registered')) {
+    return 'Не удалось создать аккаунт. Если почта уже используется, войдите или восстановите пароль.';
+  }
   if (has('signups not allowed', 'signup is disabled')) return 'Регистрация выключена в настройках проекта Supabase.';
   if (has('email address is invalid', 'invalid email', 'unable to validate email')) {
     return 'Проверьте адрес почты.';
@@ -239,6 +244,9 @@ export function validatePassword(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
     return `Пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов.`;
   }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return `Пароль слишком длинный: не больше ${MAX_PASSWORD_LENGTH} символов.`;
+  }
   return null;
 }
 
@@ -295,6 +303,7 @@ export async function signOut(): Promise<void> {
   if (!client) return;
   const { error } = await client.auth.signOut();
   if (error) throw new Error(describeAuthError(error.message));
+  clearSensitiveLocalData();
 }
 
 /** Убирает ?code=... и ?error=... из адреса после обмена кода на сессию. */

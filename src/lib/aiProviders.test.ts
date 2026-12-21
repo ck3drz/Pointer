@@ -77,4 +77,15 @@ describe('chatEndpoint', () => {
     expect(normalizeChatEndpoint('ftp://localhost:11434')).toBeNull();
     expect(normalizeChatEndpoint('не url')).toBeNull();
   });
+
+  it('разрешает HTTP только для локального сервера, а внешние адреса требует по HTTPS', () => {
+    expect(normalizeChatEndpoint('http://127.0.0.1:11434/v1')).toBe(
+      'http://127.0.0.1:11434/v1/chat/completions',
+    );
+    expect(normalizeChatEndpoint('http://[::1]:11434/v1')).toBe(
+      'http://[::1]:11434/v1/chat/completions',
+    );
+    expect(normalizeChatEndpoint('http://192.168.1.10:11434/v1')).toBeNull();
+    expect(normalizeChatEndpoint('http://proxy.example.com/v1')).toBeNull();
+  });
 });

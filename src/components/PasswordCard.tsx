@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { MIN_PASSWORD_LENGTH, updatePassword, validatePassword } from '../lib/auth';
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, updatePassword, validatePassword } from '../lib/auth';
 
 /**
  * Пароль для уже вошедшего пользователя. Нужен тем, кто пришёл по ссылке
@@ -56,6 +56,7 @@ export function PasswordCard() {
               type="password"
               required
               minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_LENGTH}
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -69,6 +70,7 @@ export function PasswordCard() {
               type="password"
               required
               minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_LENGTH}
               autoComplete="new-password"
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}

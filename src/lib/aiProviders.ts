@@ -160,6 +160,8 @@ export function normalizeChatEndpoint(value: string): string | null {
   }
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+  if (url.protocol === 'http:' && !loopback) return null;
 
   let path = url.pathname.replace(/\/+$/, '');
   if (!path) path = '/v1';

@@ -3,6 +3,7 @@ import {
   describeAuthError,
   describeLoginLinkError,
   isEmailCodeComplete,
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   normalizeEmailCode,
   parseLoginLink,
@@ -46,6 +47,12 @@ describe('describeAuthError', () => {
     expect(describeAuthError('Password should be at least 6 characters')).toContain(
       String(MIN_PASSWORD_LENGTH),
     );
+  });
+
+  it('не подтверждает существование аккаунта при регистрации', () => {
+    const message = describeAuthError('User already registered');
+    expect(message).toContain('Не удалось создать аккаунт');
+    expect(message).not.toContain('уже есть');
   });
 
   it('объясняет, что новый пароль совпадает со старым', () => {
@@ -125,6 +132,12 @@ describe('validatePassword', () => {
   it('принимает пароль нужной длины', () => {
     expect(validatePassword('12345678')).toBeNull();
     expect(validatePassword('длинный пароль')).toBeNull();
+  });
+
+  it('отклоняет слишком длинный пароль', () => {
+    expect(validatePassword('x'.repeat(MAX_PASSWORD_LENGTH + 1))).toBe(
+      `Пароль слишком длинный: не больше ${MAX_PASSWORD_LENGTH} символов.`,
+    );
   });
 
   it('не обрезает пробелы внутри пароля', () => {
