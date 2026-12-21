@@ -76,7 +76,7 @@ test('проверка подключения, переключение акти
   await keyInput.fill('sk-or-test');
   await expect(
     page.getByText(
-      'При запоминании ключ сохраняется в вашем аккаунте',
+      'При запоминании ключ шифруется в базе через Supabase Vault',
       { exact: false },
     ),
   ).toBeVisible();

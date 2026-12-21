@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   signInWithPassword,
   signUpWithPassword,
@@ -88,6 +89,7 @@ export function PasswordLoginForm() {
               type={showPassword ? 'text' : 'password'}
               required
               minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_LENGTH}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -111,6 +113,7 @@ export function PasswordLoginForm() {
               type={showPassword ? 'text' : 'password'}
               required
               minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_LENGTH}
               autoComplete="new-password"
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}

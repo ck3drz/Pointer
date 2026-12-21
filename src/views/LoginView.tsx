@@ -199,7 +199,7 @@ export function LoginView({ user, configured }: { user: AuthUser | null; configu
             )}
 
             <p className="mt-4 text-xs leading-relaxed text-muted">
-              Ключ AI-провайдера остаётся отдельно и в аккаунт не попадает.
+              Запомненный ключ AI-провайдера синхронизируется через аккаунт в зашифрованном виде; без «Запомнить» остаётся только в этой вкладке.
             </p>
           </section>
         )}
@@ -218,8 +218,8 @@ export function LoginView({ user, configured }: { user: AuthUser | null; configu
           <section className="rounded-xl border border-line bg-surface p-5">
             <h2 className="font-display text-lg">Приватность</h2>
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              Данные аккаунта хранятся в Supabase и защищены RLS. Гостевая библиотека остаётся на
-              устройстве; запомненный ключ AI-провайдера синхронизируется через ваш аккаунт.
+              Данные аккаунта хранятся в Supabase и защищены RLS, пароли хэширует Supabase Auth. Гостевая библиотека остаётся на
+              устройстве; запомненный ключ AI-провайдера синхронизируется через ваш аккаунт в зашифрованном виде.
             </p>
           </section>
         </aside>

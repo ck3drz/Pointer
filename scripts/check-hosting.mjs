@@ -109,6 +109,12 @@ if (sourceHtml.includes('Content-Security-Policy')) {
       'плагин cspMetaPlugin в production-сборку.',
   );
 }
+if (!/<meta[^>]+name="referrer"[^>]+content="strict-origin-when-cross-origin"/i.test(sourceHtml)) {
+  fail(
+    'В index.html нет meta referrer со strict-origin-when-cross-origin: на GitHub Pages ' +
+      'заголовок Referrer-Policy не отдаётся, и внешние ссылки получат лишний referrer.',
+  );
+}
 
 const distIndex = resolve(root, 'dist/index.html');
 if (!existsSync(distIndex)) {
@@ -117,6 +123,9 @@ if (!existsSync(distIndex)) {
 }
 
 const builtHtml = readFileSync(distIndex, 'utf8');
+if (!/<meta[^>]+name="referrer"[^>]+content="strict-origin-when-cross-origin"/i.test(builtHtml)) {
+  fail('В dist/index.html потерян meta referrer — на GitHub Pages останется небезопасная политика.');
+}
 const metaMatch = builtHtml.match(
   /<meta[^>]+http-equiv="Content-Security-Policy"[^>]+content="([^"]+)"/,
 );

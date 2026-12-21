@@ -62,3 +62,21 @@ test('несколько заметок урока и сноска [1] у фра
     '[1]',
   );
 });
+
+test('на телефоне док скрывается при открытии AI-чата и возвращается после закрытия', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/#/demo');
+  await page.getByRole('link', { name: /Как работает Python/ }).first().click();
+
+  const dock = page.getByRole('navigation', { name: 'Нижняя навигация' });
+  await expect(dock).toBeVisible();
+  await page.getByRole('button', { name: 'AI-ассистент урока' }).click();
+
+  const assistant = page.getByRole('complementary', { name: 'AI-ассистент' });
+  await expect(assistant).toBeVisible();
+  await expect(dock).toHaveCount(0);
+
+  await assistant.getByRole('button', { name: 'Свернуть панель AI-ассистента' }).click();
+  await expect(assistant).toHaveCount(0);
+  await expect(dock).toBeVisible();
+});

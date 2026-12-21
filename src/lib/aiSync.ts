@@ -77,59 +77,86 @@ function snapshotForCompare(snapshot: AiSettingsSyncSnapshot): string {
   return JSON.stringify(mergeAiSnapshots(snapshot, snapshot));
 }
 
+function isAiSettingsConflict(error: { message?: string; code?: string }): boolean {
+  return (
+    error.code === '40001' ||
+    error.code === '23505' ||
+    /AI_SETTINGS_CONFLICT/i.test(error.message ?? '')
+  );
+}
+
 function syncErrorMessage(error: { message?: string; code?: string }): Error {
+  const message = error.message ?? '';
   if (
     error.code === '42P01' ||
     error.code === '42703' ||
-    error.message?.includes('ai_settings')
+    error.code === 'PGRST202' ||
+    error.code === '3F000' ||
+    error.code === '42883' ||
+    /load_ai_settings|save_ai_settings|ai_settings|vault|pgp_sym|Ключ шифрования AI-настроек/i.test(message)
   ) {
     return new Error(
-      'Схема Supabase устарела для синхронизации AI-ключей. Запустите обновлённый файл supabase/schema.sql в SQL Editor.',
+      'Схема Supabase устарела для шифрованной синхронизации AI-ключей. Запустите обновлённый файл supabase/schema.sql в SQL Editor.',
     );
   }
-  if (error.code === '42501') {
-    return new Error('Supabase отклонил доступ к ключам AI. Проверьте владельческие RLS-политики в supabase/schema.sql.');
+  if (error.code === '42501' || /permission denied/i.test(message)) {
+    return new Error('Supabase отклонил доступ к ключам AI. Проверьте RLS и права на функции в supabase/schema.sql.');
   }
-  return new Error(error.message || 'Неизвестная ошибка Supabase.');
+  return new Error(message || 'Неизвестная ошибка Supabase.');
 }
+
+const MAX_AI_SYNC_ATTEMPTS = 3;
 
 export async function syncAiSettings(userId: string): Promise<AiSettingsSyncSnapshot | null> {
   const client = await loadSupabase();
   if (!client) return null;
 
-  const { data, error } = await client
-    .from('ai_settings')
-    .select('user_id,settings,updated_at')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (error) throw syncErrorMessage(error);
+  for (let attempt = 0; attempt < MAX_AI_SYNC_ATTEMPTS; attempt += 1) {
+    const { data, error } = await client.rpc('load_ai_settings');
+    if (error) throw syncErrorMessage(error);
 
-  let remote: AiSettingsSyncSnapshot = { profiles: [], activeProvider: null, secrets: [] };
-  if (data?.settings !== null && data?.settings !== undefined) {
-    const parsed = parseAiSyncSnapshot(data.settings);
-    if (!parsed) throw new Error('В облаке найден повреждённый блок настроек AI. Синхронизация остановлена.');
-    remote = parsed;
+    let remote: AiSettingsSyncSnapshot = { profiles: [], activeProvider: null, secrets: [] };
+    let remoteVersion: string | null = null;
+    if (data !== null && data !== undefined) {
+      const parsed = parseAiSyncSnapshot(data);
+      if (!parsed) {
+        throw new Error('В облаке найден повреждённый блок настроек AI. Синхронизация остановлена.');
+      }
+      remote = parsed;
+      if (typeof data.version === 'string') remoteVersion = data.version;
+      else if (data.version !== null && data.version !== undefined) {
+        throw new Error('В облаке найден повреждённый блок версии AI-настроек. Синхронизация остановлена.');
+      }
+    }
+
+    const owner = readOwner();
+    if (owner && owner !== userId) resetAiSettingsForAccountSwitch();
+
+    const local = exportAiSyncSnapshot();
+    const merged = mergeAiSnapshots(local, remote);
+    applyAiSyncSnapshot(merged);
+
+    if (snapshotForCompare(remote) !== snapshotForCompare(merged)) {
+      const { error: writeError } = await client.rpc('save_ai_settings', {
+        p_settings: merged,
+        p_expected_version: remoteVersion,
+      });
+      if (writeError) {
+        if (isAiSettingsConflict(writeError) && attempt < MAX_AI_SYNC_ATTEMPTS - 1) continue;
+        throw syncErrorMessage(writeError);
+      }
+    }
+    writeOwner(userId);
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(AI_SETTINGS_UPDATED_EVENT));
+    }
+    return merged;
   }
 
-  const owner = readOwner();
-  if (owner && owner !== userId) resetAiSettingsForAccountSwitch();
-
-  const local = exportAiSyncSnapshot();
-  const merged = mergeAiSnapshots(local, remote);
-  applyAiSyncSnapshot(merged);
-
-  if (snapshotForCompare(remote) !== snapshotForCompare(merged)) {
-    const { error: writeError } = await client
-      .from('ai_settings')
-      .upsert({ user_id: userId, settings: merged }, { onConflict: 'user_id' });
-    if (writeError) throw syncErrorMessage(writeError);
-  }
-  writeOwner(userId);
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(AI_SETTINGS_UPDATED_EVENT));
-  }
-  return merged;
+  throw new Error(
+    'Не удалось сохранить AI-настройки: их одновременно изменили на другом устройстве. Попробуйте синхронизировать ещё раз.',
+  );
 }
 
 export function notifyAiSettingsChanged(): void {
