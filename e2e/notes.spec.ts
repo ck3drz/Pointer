@@ -63,6 +63,38 @@ test('несколько заметок урока и сноска [1] у фра
   );
 });
 
+test('на телефоне панель выделения появляется по selectionchange и открывает заметку', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/#/demo');
+  await page.getByRole('link', { name: /Как работает Python/ }).first().click();
+
+  const prose = page.locator('.course-prose');
+  await expect(prose).toBeVisible();
+
+  await page.evaluate(() => {
+    const root = document.querySelector('.course-prose');
+    const block = root?.querySelector('p');
+    const text = block?.firstChild;
+    if (!block || !text || !(text instanceof Text)) throw new Error('Не найден абзац урока');
+    const range = document.createRange();
+    const value = text.data;
+    const start = Math.min(4, Math.max(0, value.length - 8));
+    range.setStart(text, start);
+    range.setEnd(text, Math.min(value.length, start + 8));
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+
+  const toolbar = page.getByRole('toolbar', { name: 'Действия с выделенным текстом' });
+  await expect(toolbar).toBeVisible();
+  const box = await toolbar.boundingBox();
+  expect(box?.y ?? 0).toBeGreaterThan(426);
+  await toolbar.getByRole('button', { name: 'Добавить заметку к выделенному тексту' }).click();
+  await expect(page.getByRole('dialog', { name: 'Заметка к фрагменту' })).toBeVisible();
+});
+
 test('на телефоне док скрывается при открытии AI-чата и возвращается после закрытия', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/#/demo');
