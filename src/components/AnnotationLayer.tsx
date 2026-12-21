@@ -97,6 +97,12 @@ export function AnnotationLayer({
   // Выделение: панель действий показывается, когда выделен текст внутри одного блока урока.
   useEffect(() => {
     let frame = 0;
+    let selectionTimer = 0;
+    let uiInteractionUntil = 0;
+
+    function noteUiInteraction(event: Event) {
+      if (isAnnotationUi(event.target)) uiInteractionUntil = Date.now() + 800;
+    }
 
     function highlightIdsFor(info: SelectionInfo): string[] {
       return overlappingHighlights(annotationsRef.current, lessonKey, info).map((item) => item.id);
@@ -106,13 +112,19 @@ export function AnnotationLayer({
       const root = proseRoot();
       const selection = window.getSelection();
       if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        if (Date.now() < uiInteractionUntil || isAnnotationUi(document.activeElement)) return;
         setToolbar(null);
         return;
       }
       const range = selection.getRangeAt(0);
-      if (!root.contains(range.commonAncestorContainer)) return;
+      if (!root.contains(range.commonAncestorContainer)) {
+        if (Date.now() < uiInteractionUntil) return;
+        setToolbar(null);
+        return;
+      }
       const info = describeSelection(root, range);
       if (!info || info.selectedText.trim().length < MIN_SELECTION_CHARS) {
+        if (Date.now() < uiInteractionUntil) return;
         setToolbar(null);
         return;
       }
@@ -130,15 +142,46 @@ export function AnnotationLayer({
       });
     }
 
+    function scheduleReadSelection(delay = 0) {
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (selectionTimer) {
+        window.clearTimeout(selectionTimer);
+        selectionTimer = 0;
+      }
+      const run = () => {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          readSelection();
+        });
+      };
+      if (delay > 0) {
+        selectionTimer = window.setTimeout(() => {
+          selectionTimer = 0;
+          run();
+        }, delay);
+      } else {
+        run();
+      }
+    }
+
     function onSelectionEvent(event: Event) {
       // Нажатие на кнопку панели или поля заметки не должно пересчитывать выделение:
       // иначе Safari на iOS успевает сбросить выделение до обработки click.
-      if (isAnnotationUi(event.target)) return;
-      if (frame) window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(() => {
-        frame = 0;
-        readSelection();
-      });
+      if (isAnnotationUi(event.target)) {
+        uiInteractionUntil = Date.now() + 800;
+        return;
+      }
+      scheduleReadSelection();
+    }
+
+    function onSelectionChange() {
+      // На телефоне выделение часто появляется уже после touchend/mouseup,
+      // поэтому отдельно следим за selectionchange и не спешим скрывать панель.
+      if (Date.now() < uiInteractionUntil) return;
+      scheduleReadSelection(80);
     }
 
     function onContextMenu(event: MouseEvent) {
@@ -205,14 +248,21 @@ export function AnnotationLayer({
     document.addEventListener('mouseup', onSelectionEvent);
     document.addEventListener('touchend', onSelectionEvent);
     document.addEventListener('keyup', onSelectionEvent);
+    document.addEventListener('selectionchange', onSelectionChange);
+    document.addEventListener('pointerdown', noteUiInteraction, true);
+    document.addEventListener('touchstart', noteUiInteraction, { capture: true, passive: true });
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('click', onClick);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      if (selectionTimer) window.clearTimeout(selectionTimer);
       document.removeEventListener('mouseup', onSelectionEvent);
       document.removeEventListener('touchend', onSelectionEvent);
       document.removeEventListener('keyup', onSelectionEvent);
+      document.removeEventListener('selectionchange', onSelectionChange);
+      document.removeEventListener('pointerdown', noteUiInteraction, true);
+      document.removeEventListener('touchstart', noteUiInteraction, true);
       document.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('click', onClick);
