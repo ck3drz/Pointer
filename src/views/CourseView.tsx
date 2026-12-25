@@ -12,7 +12,7 @@ import {
 import { TYPE_LABEL, TYPE_STYLE } from '../lib/lessonTypes';
 import { courseToJson, courseToMarkdown, safeFileName } from '../lib/export';
 import { downloadText } from '../lib/download';
-import { lessonHref } from '../lib/routes';
+import { coursePrintHref, lessonHref } from '../lib/routes';
 import { plural } from '../lib/text';
 import type { OnboardingState } from '../lib/onboarding';
 import { DEMO_COURSE_ID } from '../data/demo';
@@ -31,6 +31,7 @@ import {
   DownloadIcon,
   LessonTypeIcon,
   PencilIcon,
+  PrinterIcon,
   TrashIcon,
 } from '../components/Icons';
 
@@ -442,6 +443,16 @@ export function CourseView({
                 </span>
                 <DownloadIcon className="h-3.5 w-3.5 text-muted" />
               </button>
+              <a
+                href={coursePrintHref(course.id)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-paper/50 px-3 py-2 text-xs transition hover:border-accent/40 hover:bg-accent-soft/50"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <PrinterIcon className="h-4 w-4 text-muted" />
+                  Печать материалов
+                </span>
+                <ArrowRightIcon className="h-3.5 w-3.5 text-muted" />
+              </a>
             </div>
           </div>
         </aside>

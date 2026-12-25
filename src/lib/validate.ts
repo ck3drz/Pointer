@@ -24,6 +24,8 @@ const LIMITS = {
   lessonsPerModule: 100,
   totalLessons: 300,
   resourceLinksPerLesson: 20,
+  skillsPerLesson: 10,
+  skill: 300,
   title: 160,
   lessonTitle: 200,
   content: 50_000,
@@ -437,6 +439,39 @@ export function validateBlueprint(value: unknown, initialWarnings: string[] = []
             minutes = minutesValue;
           }
 
+          const skills: string[] = [];
+          const skillsValue = lessonRecord.skills;
+          if (skillsValue !== undefined && skillsValue !== null) {
+            if (!Array.isArray(skillsValue)) {
+              issues.add(
+                `${lessonPath}.skills`,
+                `Ожидается массив навыков, получено ${typeName(skillsValue)}.`,
+              );
+            } else if (skillsValue.length > LIMITS.skillsPerLesson) {
+              issues.add(
+                `${lessonPath}.skills`,
+                `Слишком много навыков: ${skillsValue.length} при максимуме ${LIMITS.skillsPerLesson}.`,
+              );
+            } else {
+              skillsValue.forEach((rawSkill, skillIndex) => {
+                const skillPath = `${lessonPath}.skills[${skillIndex}]`;
+                if (typeof rawSkill !== 'string' || !rawSkill.trim()) {
+                  issues.add(skillPath, 'Навык должен быть непустой строкой.');
+                  return;
+                }
+                const skill = rawSkill.trim();
+                if (skill.length > LIMITS.skill) {
+                  issues.add(
+                    skillPath,
+                    `Слишком длинный навык: ${skill.length} символов при максимуме ${LIMITS.skill}.`,
+                  );
+                  return;
+                }
+                if (!skills.includes(skill)) skills.push(skill);
+              });
+            }
+          }
+
           const contentValue = lessonRecord.content;
           let content = '';
           if (contentValue !== undefined && contentValue !== null) {
@@ -657,6 +692,7 @@ export function validateBlueprint(value: unknown, initialWarnings: string[] = []
               content,
               resources,
               ...(quiz ? { quiz } : {}),
+              ...(skills.length > 0 ? { skills } : {}),
             });
           }
         });

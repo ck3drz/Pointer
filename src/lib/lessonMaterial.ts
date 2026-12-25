@@ -11,6 +11,7 @@ export interface LessonPatch {
   content: string;
   resources?: LessonResource[];
   quiz?: Quiz;
+  skills?: string[];
 }
 
 export type LessonMaterialResult =
@@ -82,6 +83,7 @@ export function parseLessonMaterial(raw: string): LessonMaterialResult {
             content: typeof sourceRecord.content === 'string' ? sourceRecord.content : '',
             ...(sourceRecord.resources !== undefined ? { resources: sourceRecord.resources } : {}),
             ...(sourceRecord.quiz !== undefined ? { quiz: sourceRecord.quiz } : {}),
+            ...(sourceRecord.skills !== undefined ? { skills: sourceRecord.skills } : {}),
           },
         ],
       },
@@ -107,6 +109,7 @@ export function parseLessonMaterial(raw: string): LessonMaterialResult {
       content: lesson.content,
       ...(lesson.resources.length > 0 ? { resources: lesson.resources } : {}),
       ...(lesson.quiz ? { quiz: lesson.quiz } : {}),
+      ...(lesson.skills && lesson.skills.length > 0 ? { skills: lesson.skills } : {}),
     },
     warnings: result.warnings,
   };
@@ -272,6 +275,7 @@ ${coveredBlock}
 — опирайся на уже разобранное, но не пересказывай его;
 — материал самостоятельный: человек проходит его на платформе, не открывая ссылки;
 — свяжи результат обучения, объяснение, пример и самостоятельное применение: после урока ученик должен суметь сделать то, что обещает цель;
+— добавь 1–3 коротких навыка в skills: что человек сможет после урока;
 ${typeGuidance(lesson.type, range)}
 — Markdown: начинай с «##», не используй «#» — название урока уже есть на странице;
 — формулы — в LaTeX: блочные \`$$...$$\` или \`\\[...\\]\`, строчные \`\\(...\\)\` или \`$...$\`; не заменяй формулы картинками и не вставляй HTML;
@@ -286,6 +290,7 @@ ${typeGuidance(lesson.type, range)}
   "title": ${JSON.stringify(lesson.title)},
   "type": "${lesson.type}",
   "estimated_minutes": ${lesson.estimated_minutes},
+  "skills": ["Что человек сможет после урока"],
   "content": "Markdown-конспект урока",
   "resources": [
     { "title": "Название материала", "url": "https://..." }

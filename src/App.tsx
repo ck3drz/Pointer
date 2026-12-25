@@ -8,6 +8,7 @@ import { libraryToJson } from './lib/export';
 import { downloadText } from './lib/download';
 import { applyBackup, backupFilename, type BackupMode } from './lib/backup';
 import { readLastLocalSave, writeLastLocalSave } from './lib/storageStatus';
+import { readSignOutNotice, shouldShowSignOutNotice, writeSignOutNotice } from './lib/signOutNotice';
 import { planCourse, type PlanCourseOptions } from './lib/coursePlanning';
 import { shiftQueueWeek } from './lib/scheduleShift';
 import { nextLesson } from './lib/plan';
@@ -43,6 +44,7 @@ import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { CloseIcon } from './components/Icons';
 import { usePwaUpdate } from './lib/usePwaUpdate';
 import { useAiAccountSync } from './lib/useAiAccountSync';
+import { useTelegramSync } from './lib/useTelegramSync';
 
 const AboutView = lazy(() => import('./views/AboutView').then((module) => ({ default: module.AboutView })));
 const LandingView = lazy(() => import('./views/LandingView').then((module) => ({ default: module.LandingView })));
@@ -57,6 +59,7 @@ const LoginView = lazy(() => import('./views/LoginView').then((module) => ({ def
 const AccountView = lazy(() => import('./views/AccountView').then((module) => ({ default: module.AccountView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((module) => ({ default: module.SettingsView })));
 const CourseReadyView = lazy(() => import('./views/CourseReadyView').then((module) => ({ default: module.CourseReadyView })));
+const PrintView = lazy(() => import('./views/PrintView').then((module) => ({ default: module.PrintView })));
 
 function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, '') || '/';
@@ -84,6 +87,17 @@ function parseHash(hash: string): Route {
       action: params.get('action') ?? undefined,
     };
   }
+  const printLessonMatch = /^\/course\/([\w-]+)\/lesson\/(\d+)\/(\d+)\/print$/.exec(path);
+  if (printLessonMatch) {
+    return {
+      name: 'print',
+      courseId: printLessonMatch[1],
+      moduleIndex: Number(printLessonMatch[2]),
+      lessonIndex: Number(printLessonMatch[3]),
+    };
+  }
+  const printCourseMatch = /^\/course\/([\w-]+)\/print$/.exec(path);
+  if (printCourseMatch) return { name: 'print', courseId: printCourseMatch[1] };
   const readyMatch = /^\/course\/([\w-]+)\/ready$/.exec(path);
   if (readyMatch) return { name: 'ready', id: readyMatch[1] };
   const match = /^\/course\/([\w-]+)$/.exec(path);
@@ -135,9 +149,12 @@ export default function App() {
   const [accountLoadError, setAccountLoadError] = useState<string | null>(null);
   const [localStorageError, setLocalStorageError] = useState<string | null>(null);
   const [lastLocalSavedAt, setLastLocalSavedAt] = useState<number | null>(() => readLastLocalSave());
+  const [signOutNotice, setSignOutNotice] = useState(() => readSignOutNotice());
   const [scheduleUndo, setScheduleUndo] = useState<Schedule | null>(null);
   const [accountLoadAttempt, setAccountLoadAttempt] = useState(0);
   const onboardingStatusRef = useRef(onboarding.status);
+  const previousUserIdRef = useRef<string | null>(null);
+  const signedInCourseCountRef = useRef(0);
   const [route, setRoute] = useState<Route>(() => {
     const authError = readAuthError(window.location.search);
     if (authError) {
@@ -162,6 +179,29 @@ export default function App() {
   );
   const pwa = usePwaUpdate();
   const aiSync = useAiAccountSync(currentUserId, accountReady);
+  useTelegramSync(currentUserId, state, accountReady);
+
+  useEffect(() => {
+    if (currentUserId) signedInCourseCountRef.current = state.courses.length;
+  }, [currentUserId, state.courses.length]);
+
+  useEffect(() => {
+    if (auth.loading || !auth.configured) return;
+    if (
+      shouldShowSignOutNotice(
+        previousUserIdRef.current,
+        currentUserId,
+        signedInCourseCountRef.current,
+      )
+    ) {
+      setSignOutNotice(true);
+      writeSignOutNotice(true);
+    } else if (currentUserId) {
+      setSignOutNotice(false);
+      writeSignOutNotice(false);
+    }
+    previousUserIdRef.current = currentUserId;
+  }, [auth.loading, auth.configured, currentUserId]);
 
   useEffect(() => {
     if (auth.loading || activeUserId === currentUserId) return;
@@ -674,6 +714,7 @@ export default function App() {
               content: patch.content,
               ...(patch.resources ? { resources: patch.resources } : {}),
               ...(patch.quiz ? { quiz: patch.quiz } : {}),
+              ...(patch.skills ? { skills: patch.skills } : {}),
             };
           }),
         };
@@ -706,6 +747,14 @@ export default function App() {
   const readyCourse =
     route.name === 'ready' ? state.courses.find((course) => course.id === route.id) : undefined;
   const readyProgress = readyCourse ? state.progress[readyCourse.id] : undefined;
+  const printCourse =
+    route.name === 'print'
+      ? route.courseId === DEMO_COURSE_ID
+        ? demo?.course
+        : state.courses.find((course) => course.id === route.courseId)
+      : undefined;
+  const printProgress = printCourse ? progressFor(printCourse.id) : undefined;
+  const isPrintScreen = route.name === 'print';
   const courseWorkspace =
     (route.name === 'course' || route.name === 'lesson') && activeCourse ? activeCourse : null;
 
@@ -730,9 +779,14 @@ export default function App() {
     state.courses.length === 0 &&
     (onboarding.status === 'not_started' || onboarding.status === 'in_progress');
 
+  function handleDismissSignOutNotice() {
+    setSignOutNotice(false);
+    writeSignOutNotice(false);
+  }
+
   return (
     <div className={`flex min-h-dvh flex-col pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-0 ${courseWorkspace ? (sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-72') : ''}`}>
-      {courseWorkspace ? (
+      {!isPrintScreen && (courseWorkspace ? (
         <>
           <CourseSidebar
             courseTitle={courseWorkspace.title}
@@ -795,7 +849,7 @@ export default function App() {
           syncTraining={syncTraining}
           onInspectSync={handleInspectSync}
         />
-      )}
+      ))}
 
       <main className="flex-1">
         {!accountReady ? (
@@ -825,7 +879,7 @@ export default function App() {
               </div>
             }
           >
-            {localStorageError && (
+            {!isPrintScreen && localStorageError && (
               <p
                 role="alert"
                 className="mx-auto mt-4 max-w-5xl rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
@@ -834,7 +888,33 @@ export default function App() {
                 заработает.
               </p>
             )}
-            {onboardingNotice && (
+            {!isPrintScreen && signOutNotice && auth.configured && route.name !== 'login' && (
+              <div
+                role="status"
+                className="mx-auto mt-4 flex max-w-5xl items-start justify-between gap-3 rounded-xl border border-accent/30 bg-accent-soft/35 px-4 py-3 text-sm text-ink"
+              >
+                <p className="min-w-0 leading-relaxed">
+                  Вы вышли из аккаунта. Курсы остались в аккаунте —{' '}
+                  <a
+                    href="#/login"
+                    onClick={handleDismissSignOutNotice}
+                    className="font-medium text-accent hover:underline"
+                  >
+                    войдите снова
+                  </a>
+                  , чтобы их открыть.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleDismissSignOutNotice}
+                  aria-label="Закрыть уведомление о выходе из аккаунта"
+                  className="-mr-1 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+            {!isPrintScreen && onboardingNotice && (
               <div
                 role="status"
                 className="mx-auto mt-4 flex max-w-5xl items-start justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink"
@@ -1057,6 +1137,19 @@ export default function App() {
             <NotFoundView message="Курс не найден — возможно, он был удалён из этой библиотеки." />
           ))}
 
+        {route.name === 'print' &&
+          (printCourse ? (
+            <PrintView
+              key={`${route.courseId}:${route.moduleIndex ?? 'all'}:${route.lessonIndex ?? 'all'}`}
+              course={printCourse}
+              progress={printProgress}
+              moduleIndex={route.moduleIndex}
+              lessonIndex={route.lessonIndex}
+            />
+          ) : (
+            <NotFoundView message="Курс не найден — возможно, он был удалён из этой библиотеки." />
+          ))}
+
         {route.name === 'course' &&
           (activeCourse ? (
             <CourseView
@@ -1125,32 +1218,36 @@ export default function App() {
         )}
       </main>
 
-      <PwaUpdateToast
-        visible={
-          pwa.needRefresh &&
-          !pwa.updateDismissed &&
-          route.name !== 'account' &&
-          route.name !== 'accountAi' &&
-          route.name !== 'settings' &&
-          (!accountReady || sync.conflicts.length === 0)
-        }
-        onUpdate={pwa.applyUpdate}
-        onDismiss={pwa.dismissUpdate}
-      />
-      <SyncConflictDialog
-        conflicts={accountReady ? sync.conflicts : []}
-        choices={sync.choices}
-        onChoose={sync.chooseConflict}
-        onApply={sync.applyChoices}
-        onDismiss={sync.dismissConflicts}
-      />
-      <Footer />
-      <MobileNav
-        route={route}
-        user={auth.user}
-        authEnabled={auth.configured}
-        onOpenDemo={handleOpenDemo}
-      />
+      {!isPrintScreen && (
+        <>
+          <PwaUpdateToast
+            visible={
+              pwa.needRefresh &&
+              !pwa.updateDismissed &&
+              route.name !== 'account' &&
+              route.name !== 'accountAi' &&
+              route.name !== 'settings' &&
+              (!accountReady || sync.conflicts.length === 0)
+            }
+            onUpdate={pwa.applyUpdate}
+            onDismiss={pwa.dismissUpdate}
+          />
+          <SyncConflictDialog
+            conflicts={accountReady ? sync.conflicts : []}
+            choices={sync.choices}
+            onChoose={sync.chooseConflict}
+            onApply={sync.applyChoices}
+            onDismiss={sync.dismissConflicts}
+          />
+          <Footer />
+          <MobileNav
+            route={route}
+            user={auth.user}
+            authEnabled={auth.configured}
+            onOpenDemo={handleOpenDemo}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Course, CourseProgress } from '../types';
 import { courseStats, flattenCourse, formatMinutes, lessonKey } from '../lib/plan';
 import { TYPE_LABEL, TYPE_STYLE } from '../lib/lessonTypes';
-import { courseHref, lessonHref } from '../lib/routes';
+import { courseHref, lessonHref, lessonPrintHref } from '../lib/routes';
 import type { OnboardingState } from '../lib/onboarding';
 import { DEMO_COURSE_ID } from '../data/demo';
 import { Markdown } from '../components/Markdown';
@@ -31,6 +31,7 @@ import {
   CloseIcon,
   LessonTypeIcon,
   LinkIcon,
+  PrinterIcon,
 } from '../components/Icons';
 
 interface LessonViewProps {
@@ -312,7 +313,14 @@ export function LessonView({
           <ArrowLeftIcon className="h-3.5 w-3.5" />
           К курсу
         </a>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <a
+            href={lessonPrintHref(course.id, moduleIndex, lessonIndex)}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink transition hover:border-accent/40 hover:bg-accent-soft/50"
+          >
+            <PrinterIcon className="h-3.5 w-3.5 text-muted" />
+            Печать
+          </a>
           <span className="text-xs tabular-nums text-muted">
             Урок {position + 1} из {lessons.length}
           </span>

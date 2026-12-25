@@ -118,6 +118,17 @@ export function DownloadIcon({ className }: IconProps) {
   );
 }
 
+export function PrinterIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M7 8V4h10v4" />
+      <rect x="4" y="8" width="16" height="8" rx="2" />
+      <path d="M7 14h10v6H7z" />
+      <path d="M8 11h.01M11 11h.01" />
+    </Svg>
+  );
+}
+
 export function TrashIcon({ className }: IconProps) {
   return (
     <Svg className={className}>

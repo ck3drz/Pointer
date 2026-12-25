@@ -6,6 +6,14 @@ export function lessonHref(courseId: string, moduleIndex: number, lessonIndex: n
   return `#/course/${courseId}/lesson/${moduleIndex}/${lessonIndex}`;
 }
 
+export function coursePrintHref(courseId: string): string {
+  return `#/course/${courseId}/print`;
+}
+
+export function lessonPrintHref(courseId: string, moduleIndex: number, lessonIndex: number): string {
+  return `#/course/${courseId}/lesson/${moduleIndex}/${lessonIndex}/print`;
+}
+
 export function safeReturnTo(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   const path = value.startsWith('#') ? value.slice(1) : value;

@@ -33,6 +33,7 @@ export function courseToJson(course: Course): string {
         type: lesson.type,
         estimated_minutes: lesson.estimated_minutes,
         content: lesson.content,
+        ...(lesson.skills && lesson.skills.length > 0 ? { skills: lesson.skills } : {}),
         ...(lesson.resources.length > 0 ? { resources: lesson.resources } : {}),
       })),
     })),
@@ -72,6 +73,9 @@ export function courseToMarkdown(course: Course, progress?: CourseProgress): str
         '',
       );
 
+      if (lesson.skills && lesson.skills.length > 0) {
+        body.push(`**Навыки:** ${lesson.skills.join('; ')}`, '');
+      }
       if (lesson.content.trim()) body.push(lesson.content.trim(), '');
       if (lesson.resources.length > 0) {
         body.push('**Материалы:**', '');
