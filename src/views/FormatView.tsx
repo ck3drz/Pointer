@@ -27,6 +27,7 @@ const SAMPLE = `{
           "title": "Переменные и типы",
           "type": "reading",
           "estimated_minutes": 30,
+          "skills": ["Создавать переменные и выбирать типы данных"],
           "content": "## Что такое переменная\\n\\nПеременная — это имя...",
           "resources": [
             { "title": "Документация Python", "url": "https://docs.python.org/" }
@@ -50,6 +51,7 @@ const LESSON_FIELDS = [
   { name: 'title', type: 'string', required: true, note: 'Название урока, до 200 символов.' },
   { name: 'type', type: 'enum', required: true, note: 'Одно из шести значений — см. ниже.' },
   { name: 'estimated_minutes', type: 'integer', required: true, note: 'Целое число минут, от 1 до 600.' },
+  { name: 'skills', type: 'array', required: false, note: '1–3 коротких результата: что человек сможет после урока. До 10 строк, каждая до 300 символов; используются в уведомлениях и экспорте.' },
   { name: 'content', type: 'string', required: false, note: 'Самодостаточный Markdown-конспект на 1500–3500 символов: объяснение, примеры, ошибки. Формулы — в LaTeX: \\(...\\) или $...$, блочные \\[...\\] или $$...$$.' },
   { name: 'quiz', type: 'object', required: false, note: 'Тест: pass_score и questions[{ prompt, options, correct, explanation }].' },
   { name: 'resources', type: 'array', required: false, note: 'До 20 ссылок вида { title, url }. Только http(s), адрес до 2048 символов.' },

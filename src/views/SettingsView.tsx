@@ -11,12 +11,14 @@ import { AiProvidersSection } from '../components/AiProvidersSection';
 import { BackupPanel } from '../components/BackupPanel';
 import { InstallCard } from '../components/InstallCard';
 import { PasswordCard } from '../components/PasswordCard';
+import { TelegramSettings } from '../components/TelegramSettings';
 import { ArrowLeftIcon, ArrowRightIcon } from '../components/Icons';
 
-type SettingsSection = 'account' | 'ai' | 'backup' | 'app' | 'security';
+type SettingsSection = 'account' | 'telegram' | 'ai' | 'backup' | 'app' | 'security';
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'account', label: 'Аккаунт и синхронизация' },
+  { id: 'telegram', label: 'Telegram-уведомления' },
   { id: 'ai', label: 'AI-провайдеры' },
   { id: 'backup', label: 'Резервные копии' },
   { id: 'app', label: 'Приложение и офлайн' },
@@ -239,6 +241,12 @@ export function SettingsView({
               </section>
             </>
           )}
+        </div>
+      )}
+
+      {section === 'telegram' && (
+        <div className="mt-6">
+          <TelegramSettings user={user} configured={configured} />
         </div>
       )}
 

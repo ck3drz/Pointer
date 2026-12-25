@@ -22,6 +22,8 @@ export interface Lesson {
   content: string;
   resources: LessonResource[];
   quiz?: Quiz;
+  /** Короткие результаты обучения: что человек сможет после урока. */
+  skills?: string[];
 }
 
 export interface QuizQuestion {
@@ -117,6 +119,7 @@ export type Route =
   | { name: 'accountAi'; returnTo?: string; action?: string }
   | { name: 'settings'; section?: string }
   | { name: 'ready'; id: string }
+  | { name: 'print'; courseId: string; moduleIndex?: number; lessonIndex?: number }
   | { name: 'course'; id: string }
   | {
       name: 'lesson';

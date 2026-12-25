@@ -709,6 +709,7 @@ export function applyLessonPatchToBlueprint(
           };
           if (patch.resources) next.resources = patch.resources;
           if (patch.quiz) next.quiz = patch.quiz;
+          if (patch.skills) next.skills = patch.skills;
           return next;
         }),
       };

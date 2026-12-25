@@ -166,21 +166,35 @@ export function normalizeCourse(value: unknown): Course | null {
     modules: modules.map((module) => ({
       title: module.title,
       description: typeof module.description === 'string' ? module.description : undefined,
-      lessons: module.lessons.map((lesson) => ({
-        title: lesson.title,
-        type: lesson.type,
-        estimated_minutes: lesson.estimated_minutes,
-        content: typeof lesson.content === 'string' ? lesson.content : '',
-        ...(normalizeQuiz(lesson.quiz) ? { quiz: normalizeQuiz(lesson.quiz) } : {}),
-        resources: Array.isArray(lesson.resources)
-          ? lesson.resources.filter(
-              (resource): resource is { title: string; url: string } =>
-                isRecord(resource) &&
-                typeof resource.title === 'string' &&
-                typeof resource.url === 'string',
-            )
-          : [],
-      })),
+      lessons: module.lessons.map((lesson) => {
+        const skills = Array.isArray(lesson.skills)
+          ? Array.from(
+              new Set(
+                lesson.skills
+                  .filter((skill): skill is string => typeof skill === 'string')
+                  .map((skill) => skill.trim())
+                  .filter(Boolean)
+                  .map((skill) => skill.slice(0, 300)),
+              ),
+            ).slice(0, 10)
+          : [];
+        return {
+          title: lesson.title,
+          type: lesson.type,
+          estimated_minutes: lesson.estimated_minutes,
+          content: typeof lesson.content === 'string' ? lesson.content : '',
+          ...(normalizeQuiz(lesson.quiz) ? { quiz: normalizeQuiz(lesson.quiz) } : {}),
+          resources: Array.isArray(lesson.resources)
+            ? lesson.resources.filter(
+                (resource): resource is { title: string; url: string } =>
+                  isRecord(resource) &&
+                  typeof resource.title === 'string' &&
+                  typeof resource.url === 'string',
+              )
+            : [],
+          ...(skills.length > 0 ? { skills } : {}),
+        };
+      }),
     })),
     createdAt: typeof value.createdAt === 'number' ? value.createdAt : Date.now(),
     source: value.source === 'demo' ? 'demo' : 'import',
