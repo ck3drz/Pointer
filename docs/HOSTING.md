@@ -38,12 +38,14 @@ pnpm check:hosting
 
 Обязательных секретов нет. В репозитории не должно быть API-ключей: AI-режим работает по BYOK, ключ вводит сам пользователь; локально он хранится в браузере, а при включённом «Запомнить» синхронизируется через аккаунт только в зашифрованном Supabase Vault виде.
 
-Аккаунты включаются двумя необязательными переменными сборки (см. `.env.example`):
+Аккаунты и Telegram-уведомления включаются необязательными переменными сборки (см. `.env.example`):
 
 | Переменная | Значение | Секрет? |
 |---|---|---|
 | `VITE_SUPABASE_URL` | Project URL из Supabase | нет, публичный адрес |
 | `VITE_SUPABASE_ANON_KEY` | anon public key | нет, защищён RLS |
+| `VITE_TELEGRAM_BOT_USERNAME` | username Telegram-бота без `@` | нет, публичный |
+| `VITE_SITE_URL` | публичный адрес сайта для `og:url`/`og:image`; по умолчанию GitHub Pages | нет, публичный |
 
 Без них приложение собирается и работает полностью локально: страницы `#/login` и `#/account` показывают инструкцию по подключению вместо формы. Пароль базы и `service_role` ключ во фронтенд не попадают никогда — они обходят RLS.
 
@@ -83,9 +85,14 @@ curl -I https://ваш-домен.netlify.app/
 
 1. Откройте **Settings → Pages**.
 2. В **Build and deployment → Source** выберите **GitHub Actions**.
-3. Сделайте push в `main` или `master` (или запустите workflow вручную во вкладке Actions).
+3. Откройте **Settings → Secrets and variables → Actions**:
+   - вкладка **Secrets** → **New repository secret**: добавьте `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`;
+   - вкладка **Variables** → **New repository variable**: добавьте `VITE_TELEGRAM_BOT_USERNAME` (username бота без `@`) и при необходимости `VITE_SITE_URL` (`https://<user>.github.io/Pointer/`, со слэшем на конце).
+4. Сделайте push в `main` или `master` (или запустите **Deploy to GitHub Pages** вручную во вкладке Actions). Переменные сборки подставляются только во время сборки: после изменения Secrets/Variables нужен новый push или **Re-run all jobs**, иначе сайт останется со старым бандлом.
 
-Сайт откроется по адресу `https://<user>.github.io/Pointer/`. Благодаря `base: './'` подпапка работает без правок. Пользовательские домены настраиваются там же, в **Settings → Pages → Custom domain**.
+Сайт откроется по адресу `https://<user>.github.io/Pointer/`. Благодаря `base: './'` подпапка работает без правок. Пользовательские домены настраиваются там же, в **Settings → Pages → Custom domain**; для своего домена задайте `VITE_SITE_URL` и обновите **Authentication → URL Configuration** в Supabase.
+
+На GitHub Pages попадают только публичные `VITE_*`-переменные. `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `pointer_telegram_cron_secret` и `service_role` в GitHub Secrets/Variables не добавляйте — они живут только в Supabase Function Secrets/Vault. CSP менять не нужно: meta-политика уже разрешает `connect-src https://*.supabase.co`, а ссылка на Telegram-бота — обычный внешний переход.
 
 Ограничения GitHub Pages: он не позволяет задавать HTTP-заголовки, поэтому `Referrer-Policy`, HSTS, `X-Frame-Options` и `frame-ancestors` там не работают, а `public/_headers` просто лежит рядом с сайтом. Взамен при сборке в `dist/index.html` добавляется meta CSP (`vite.config.ts`), и она действует на Pages. Кэширование тоже недоступно: `/assets/*` живут с кэшем GitHub (~10 минут) вместо года; `sw.js` кэшируется примерно на 10 минут, поэтому новая версия PWA появляется с задержкой. Если нужны полноценные заголовки, поставьте перед сайтом Cloudflare или используйте Netlify/Vercel/Cloudflare Pages.
 
@@ -133,7 +140,7 @@ server {
 2. **SQL Editor → New query**: вставьте `supabase/schema.sql` целиком и нажмите Run. Скрипт идемпотентен, его можно запускать повторно; он добавляет в уже существующие таблицы `deleted_at`, `note_items`, срок курса, таблицу `ai_settings`, подключает Supabase Vault и создаёт RPC `load_ai_settings`/`save_ai_settings`, которые шифруют AI-ключи в базе.
 3. **Project Settings → API**: скопируйте Project URL и `anon public` ключ.
 4. Локально: скопируйте `.env.example` в `.env.local` и заполните обе переменные. `.env.local` в `.gitignore`.
-5. **Authentication → URL Configuration**: в `Redirect URLs` добавьте адреса возврата — `http://localhost:5173/` и `https://<user>.github.io/Pointer/` (со слэшем на конце, без `#`). В `Site URL` укажите основной адрес.
+5. **Authentication → URL Configuration**: в `Redirect URLs` добавьте адреса возврата — `http://localhost:5173/` и `https://<user>.github.io/Pointer/` (со слэшем на конце, без `#`; для этого репозитория — `https://ck3drz.github.io/Pointer/`). В `Site URL` укажите основной адрес — тот же GitHub Pages URL или пользовательский домен.
 6. **Authentication → Providers → Email**: включите Email и выключите **Confirm email**. Тогда `signUp` сразу выдаёт сессию, письмо не отправляется, и вход по паролю работает без SMTP. Для Google: создайте OAuth-клиент в Google Cloud, redirect URI `https://<project>.supabase.co/auth/v1/callback`, затем включите провайдер в Supabase и вставьте Client ID/Secret.
    - **Пароль — основной способ входа**, особенно в установленной PWA: он не зависит от почты, а ссылка на iOS открывается в Safari. Если **Confirm email** оставить включённым, регистрация снова потребует письма, и без своего SMTP пройдут только адреса участников организации.
    - **Почта по умолчанию не для продакшена.** Встроенный SMTP Supabase отправляет письма только на адреса участников организации и не больше 2 писем в час. Для реальных пользователей настройте свой SMTP (Resend, Brevo, Postmark, SES) в **Authentication → Emails → SMTP Settings**; после этого лимит станет 30 писем в час (и его можно поднять).
@@ -141,8 +148,8 @@ server {
    - **Шаблоны писем менять не обязательно.** Приложение принимает не только адрес возврата с `?code=`, но и саму ссылку Supabase (`/auth/v1/verify?token=...&type=magiclink`): её можно скопировать из письма и вставить на экране входа. Тогда `verifyOtp` проверяет токен прямо в приложении и PKCE-проверка из `localStorage` не нужна — это и есть вход в установленную PWA. Правка шаблона нужна только для того, чтобы в письме появился код.
    - Если поля шаблонов в вашем проекте недоступны без своего SMTP, сценарий со вставкой ссылки работает и без них: он рассчитан на стандартное письмо Supabase.
    - В Google Cloud в режиме **Testing** войти могут только добавленные test users; чтобы пустить всех, опубликуйте приложение (для scopes `openid`, `email`, `profile` проверка не требуется).
-7. Для GitHub Pages добавьте `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY` в **Settings → Secrets and variables → Actions → New repository secret**: `deploy-pages.yml` передаёт их в сборку. На Netlify, Vercel и Cloudflare Pages те же две переменные задаются в настройках проекта (это переменные сборки, а не секреты сервера).
-   - Нужны именно **repository secrets**: job `build` не использует environment `github-pages`, поэтому environment-секреты до сборки не дойдут и сайт соберётся без аккаунтов. Альтернатива — **Variables** (`vars.*`), но тогда в workflow надо заменить `secrets` на `vars`.
+7. Для GitHub Pages добавьте `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY` в **Settings → Secrets and variables → Actions → New repository secret**: `deploy-pages.yml` передаёт их в сборку. `VITE_TELEGRAM_BOT_USERNAME` и `VITE_SITE_URL` добавьте во вкладку **Variables** — workflow передаёт их через `vars.*`. На Netlify, Vercel и Cloudflare Pages те же переменные задаются в настройках проекта (это переменные сборки, а не секреты сервера).
+   - Нужны именно **repository secrets/variables**: job `build` не использует environment `github-pages`, поэтому environment-секреты до сборки не дойдут и сайт соберётся без аккаунтов/бота. Альтернатива для Supabase — перенести их в **Variables** и заменить `secrets` на `vars` в workflow.
    - Добавление секрета само по себе не пересобирает сайт: нужен новый push в `master` или **Re-run all jobs** у «Deploy to GitHub Pages».
    - Проверка: `#/login` показывает форму, а не карточку «Аккаунты выключены». Ключ всё равно попадёт в JS-бандл — это нормально, строки защищает RLS.
 
