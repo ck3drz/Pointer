@@ -17,7 +17,7 @@ export function CourseCard({ course, progress, onDelete }: CourseCardProps) {
   const completed = stats.total > 0 && stats.done === stats.total;
 
   return (
-    <article className="group relative flex flex-col rounded-xl border border-line bg-surface p-5 transition-colors hover:border-subtle">
+    <article className="group relative flex flex-col rounded-xl border border-line bg-surface p-5 transition-colors hover:border-subtle hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-12px_rgba(17,17,17,0.18)] focus-within:border-subtle focus-within:-translate-y-0.5 focus-within:shadow-[0_6px_16px_-12px_rgba(17,17,17,0.18)]">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs text-muted">
           {course.source === 'demo' ? 'Демо-курс' : 'Импорт'}

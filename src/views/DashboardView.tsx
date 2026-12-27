@@ -110,7 +110,7 @@ export function DashboardView({
                     <li key={`${item.courseId}-${item.key}`}>
                       <a
                         href={lessonHref(item.courseId, item.moduleIndex, item.lessonIndex)}
-                        className="group flex items-center gap-2.5 rounded-lg border border-line/70 bg-paper/40 px-3 py-2 text-sm transition hover:border-accent/40 hover:bg-accent-soft/25"
+                        className="group flex items-center gap-2.5 rounded-lg border border-line/70 bg-paper/40 px-3 py-2 text-sm transition hover:border-accent/40 hover:bg-accent-soft/25 hover:-translate-y-0.5 hover:shadow-[0_4px_12px_-8px_rgba(17,17,17,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                       >
                         <span
                           className={[
@@ -184,7 +184,7 @@ export function DashboardView({
       {target && targetStats ? (
         <a
           href={lessonHref(target.course.id, target.lesson.moduleIndex, target.lesson.lessonIndex)}
-          className="group mt-7 flex flex-col gap-5 rounded-xl border border-accent/25 bg-accent-soft/35 p-5 transition hover:border-accent/45 hover:bg-accent-soft/55 sm:flex-row sm:items-center"
+          className="group mt-7 flex flex-col gap-5 rounded-xl border border-accent/25 bg-accent-soft/35 p-5 transition hover:border-accent/45 hover:bg-accent-soft/55 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-16px_rgba(17,17,17,0.2)] sm:flex-row sm:items-center"
         >
           <ProgressRing percent={targetStats.percent} size={84} stroke={6} />
           <div className="min-w-0 flex-1">

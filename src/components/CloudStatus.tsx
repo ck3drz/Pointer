@@ -230,7 +230,7 @@ export function CloudStatus({
         aria-controls={panelId}
         aria-label={buttonLabel}
         title={buttonLabel}
-        className="relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2 text-xs text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 lg:w-52 lg:justify-start lg:px-3"
+        className="relative inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-xs text-muted transition hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 lg:w-52 lg:justify-start lg:px-3"
       >
         <CloudIcon kind={view.kind} className={`h-4 w-4 shrink-0 ${toneClass(view.kind)}`} />
         <span className="hidden min-w-0 truncate lg:inline">{view.label}</span>
