@@ -1,3 +1,4 @@
+import type { LessonResource, Quiz } from '../types';
 import type { ChatMessage } from './aiApi';
 import { AiApiError } from './aiApi';
 
@@ -10,7 +11,8 @@ export type AssistantMode =
   | 'exercise'
   | 'summarize'
   | 'next_step'
-  | 'free_question';
+  | 'free_question'
+  | 'fix_lesson';
 
 export const QUICK_COMMANDS: { mode: AssistantMode; label: string }[] = [
   { mode: 'explain', label: 'Объяснить проще' },
@@ -27,13 +29,21 @@ export interface AssistantContext {
   courseTitle: string;
   lessonTitle: string;
   lessonType: string;
+  /** Код типа урока (`reading`, `quiz`, ...), если `lessonType` — человекочитаемая подпись. */
+  lessonTypeCode?: string;
   lessonContent: string;
+  lessonEstimatedMinutes?: number;
+  lessonResources?: LessonResource[];
+  lessonQuiz?: Quiz;
+  lessonSkills?: string[];
+  qualityNotes?: string[];
   selectedText?: string;
   /** Заметки передаются только если пользователь разрешил их использовать. */
   notes?: string;
 }
 
 export const MAX_LESSON_CHARS = 6000;
+const MAX_FIX_LESSON_CHARS = 50_000;
 const MAX_SELECTION_CHARS = 2000;
 export const QUOTE_PREVIEW_CHARS = 160;
 
@@ -108,6 +118,11 @@ const MODE_RULES: Record<AssistantMode, string> = {
   summarize: 'Сделай краткий конспект урока: 4–6 пунктов, без воды.',
   next_step: 'Посоветуй, что изучить дальше, исходя из урока. Не меняй курс и не отмечай урок выполненным.',
   free_question: 'Ответь на вопрос ученика, опираясь на материал урока. Если материала недостаточно, честно скажи об этом.',
+  fix_lesson:
+    'Ты редактор учебного материала. Найди и исправь ошибки, заглушки, слабые места, недостоверные ссылки и недостатки теста в текущем уроке. ' +
+    'Сохрани тему, структуру, полезное содержание и Markdown; не сокращай урок без причины. ' +
+    'Верни ТОЛЬКО валидный JSON одного урока без пояснений и markdown-обёртки. ' +
+    'Поля: title (строка), type (как в исходном уроке), estimated_minutes (число), skills (массив строк), content (Markdown), resources (массив {title, url}), quiz (если в уроке есть тест: {pass_score, questions: [{prompt, options, correct, explanation}]}).',
 };
 
 const MODE_TASK: Record<AssistantMode, string> = {
@@ -119,6 +134,7 @@ const MODE_TASK: Record<AssistantMode, string> = {
   summarize: 'сделать краткий конспект',
   next_step: 'подсказать, что изучать дальше',
   free_question: 'ответить на вопрос',
+  fix_lesson: 'исправить недочёты в уроке',
 };
 
 function truncate(text: string, limit: number): string {
@@ -137,11 +153,31 @@ export function buildAssistantMessages(
   if (context.selectedText?.trim()) {
     parts.push(`Выделенный фрагмент:\n"""\n${truncate(context.selectedText.trim(), MAX_SELECTION_CHARS)}\n"""`);
   }
-  parts.push(`Материал урока:\n"""\n${truncate(context.lessonContent, MAX_LESSON_CHARS)}\n"""`);
+  if (mode === 'fix_lesson') {
+    const snapshot = {
+      title: context.lessonTitle,
+      type: context.lessonTypeCode ?? context.lessonType,
+      estimated_minutes: context.lessonEstimatedMinutes ?? 1,
+      ...(context.lessonSkills ? { skills: context.lessonSkills } : {}),
+      content: truncate(context.lessonContent, MAX_FIX_LESSON_CHARS),
+      resources: context.lessonResources ?? [],
+      ...(context.lessonQuiz ? { quiz: context.lessonQuiz } : {}),
+    };
+    parts.push(`Текущий урок (JSON):\n"""\n${JSON.stringify(snapshot, null, 2)}\n"""`);
+    if (context.qualityNotes?.length) {
+      parts.push(`Автоматические замечания к уроку:\n${context.qualityNotes.map((note) => `- ${note}`).join('\n')}`);
+    }
+  } else {
+    parts.push(`Материал урока:\n"""\n${truncate(context.lessonContent, MAX_LESSON_CHARS)}\n"""`);
+  }
   if (context.notes?.trim()) {
     parts.push(`Заметки ученика (только для контекста):\n"""\n${truncate(context.notes.trim(), MAX_SELECTION_CHARS)}\n"""`);
   }
-  const task = question?.trim() ? `${MODE_TASK[mode]}. Вопрос ученика: ${question.trim()}` : MODE_TASK[mode];
+  const task = question?.trim()
+    ? mode === 'fix_lesson'
+      ? `${MODE_TASK[mode]}. Пожелание пользователя: ${question.trim()}`
+      : `${MODE_TASK[mode]}. Вопрос ученика: ${question.trim()}`
+    : MODE_TASK[mode];
   parts.push(`Задача: ${task}.`);
 
   return [

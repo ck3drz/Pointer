@@ -509,3 +509,60 @@ test('на мобильном форма создания курса заним�
   expect(pickerBoxTop!.y).toBeLessThan(formBox!.y);
   expect(formBox!.y).toBeLessThan(resultBox!.y);
 });
+
+test('ассистент предлагает исправление урока и применяет его после подтверждения', async ({ page }) => {
+  const cors = {
+    'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization,content-type,http-referer,x-title',
+  };
+  const requests: string[] = [];
+
+  await page.route('https://openrouter.ai/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const body = route.request().postDataJSON() as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    requests.push(body.messages.map((message) => message.content).join('\n'));
+    await route.fulfill({
+      status: 200,
+      headers: { ...cors, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'google/gemma-4-31b-it:free',
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                title: 'Как работает Python',
+                type: 'reading',
+                estimated_minutes: 20,
+                content: '## Исправленный конспект\n\nНовый проверенный текст урока.',
+                resources: [],
+                skills: [],
+              }),
+            },
+          },
+        ],
+      }),
+    });
+  });
+
+  await seedAiProfile(page);
+  await page.goto('/#/demo');
+  await page.getByRole('link', { name: /Как работает Python/ }).first().click();
+  await page.getByRole('button', { name: 'Спросить AI по текущему уроку' }).first().click();
+
+  const panel = page.getByRole('complementary', { name: 'AI-ассистент' });
+  await panel.getByLabel('Вопрос ассистенту').fill('поправь пример');
+  await panel.getByRole('button', { name: 'Исправить урок' }).click();
+
+  await expect(panel.getByText('Предложение исправления')).toBeVisible();
+  expect(requests[0]).toContain('Пожелание пользователя: поправь пример');
+
+  await panel.getByRole('button', { name: 'Применить исправление' }).click();
+  await expect(panel.getByText('Исправление применено')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Исправленный конспект' })).toBeVisible();
+});

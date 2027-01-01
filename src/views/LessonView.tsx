@@ -410,7 +410,7 @@ export function LessonView({
         <LessonAssistant
           key={`${key}::${chatStorageKey}`}
           courseTitle={course.title}
-          lesson={{ title: lesson.title, type: TYPE_LABEL[lesson.type], content: lesson.content }}
+          lesson={lesson}
           selection={assistantSelection}
           notes={assistantNotes}
           chatStorageKey={chatStorageKey}
@@ -418,6 +418,7 @@ export function LessonView({
           onClose={() => setAssistantOpen(false)}
           onClearSelection={() => setAssistantSelection(null)}
           onJumpToSelection={jumpToProseSelection}
+          onApplyLesson={onApplyLesson}
         />
       )}
 

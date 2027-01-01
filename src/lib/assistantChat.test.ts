@@ -67,6 +67,21 @@ describe('assistantChat', () => {
     expect(loadChatEntries(account, lessonA, storage)).toEqual([]);
   });
 
+  it('сохраняет предложение исправления урока и его статус', () => {
+    const storage = memoryStorage();
+    const owner = assistantChatStorageKey(null);
+    const key = assistantChatLessonKey('c1', '0.0');
+    const proposal = {
+      patch: { content: '## Исправленный урок\n\nНовый текст.' },
+      changed: ['текст урока'],
+      warnings: [],
+      status: 'pending' as const,
+    };
+    saveChatEntries(owner, key, [{ id: '1', role: 'assistant', text: 'Есть правка', proposal }], storage);
+
+    expect(loadChatEntries(owner, key, storage)[0].proposal).toEqual(proposal);
+  });
+
   it('не сохраняет сообщения об ошибках и чистит битые поля', () => {
     const storage = memoryStorage();
     const key = assistantChatLessonKey('c1', '0.0');

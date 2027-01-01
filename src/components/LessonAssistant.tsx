@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Lesson } from '../types';
 import { chatCompletion } from '../lib/aiApi';
 import { getAiProvider } from '../lib/aiProviders';
 import { getActiveAiConfig } from '../lib/aiSettings';
@@ -20,6 +21,9 @@ import {
   saveChatEntries,
   type ChatEntry,
 } from '../lib/assistantChat';
+import { parseLessonFixResponse, qualityMessages } from '../lib/lessonFix';
+import { TYPE_LABEL } from '../lib/lessonTypes';
+import type { LessonPatch } from '../lib/lessonMaterial';
 import { Markdown } from './Markdown';
 import { FragmentQuote } from './FragmentQuote';
 
@@ -39,9 +43,10 @@ export function LessonAssistant({
   onClose,
   onClearSelection,
   onJumpToSelection,
+  onApplyLesson,
 }: {
   courseTitle: string;
-  lesson: { title: string; type: string; content: string };
+  lesson: Lesson;
   selection: AssistantSelection | null;
   notes: string;
   chatStorageKey: string;
@@ -49,6 +54,7 @@ export function LessonAssistant({
   onClose: () => void;
   onClearSelection: () => void;
   onJumpToSelection: (selection: AssistantSelection) => void;
+  onApplyLesson: (patch: LessonPatch) => void;
 }) {
   const online = useOnline();
   const aiConfig = getActiveAiConfig();
@@ -93,7 +99,10 @@ export function LessonAssistant({
       push({ role: 'error', text: 'AI-провайдер не подключён. Настройте его в аккаунте.' });
       return;
     }
-    const label = text?.trim() || QUICK_COMMANDS.find((item) => item.mode === mode)?.label || 'Вопрос';
+    const label =
+      text?.trim() ||
+      (mode === 'fix_lesson' ? 'Исправить урок' : QUICK_COMMANDS.find((item) => item.mode === mode)?.label) ||
+      'Вопрос';
     const attached = selection ?? undefined;
     push({ role: 'user', text: label, quote: attached });
     setBusy(true);
@@ -105,20 +114,48 @@ export function LessonAssistant({
         {
           courseTitle,
           lessonTitle: lesson.title,
-          lessonType: lesson.type,
+          lessonType: TYPE_LABEL[lesson.type],
+          lessonTypeCode: lesson.type,
           lessonContent: lesson.content,
+          lessonEstimatedMinutes: lesson.estimated_minutes,
+          lessonResources: lesson.resources,
+          lessonQuiz: lesson.quiz,
+          lessonSkills: lesson.skills,
+          qualityNotes: mode === 'fix_lesson' ? qualityMessages(lesson) : undefined,
           selectedText: selection?.selectedText,
           notes: includeNotes ? notes : undefined,
         },
-        mode === 'free_question' ? text : undefined,
+        mode === 'free_question' || mode === 'fix_lesson' ? text : undefined,
       );
       const result = await chatCompletion(
         { provider: config.provider, baseUrl: config.baseUrl, apiKey: config.apiKey },
         { model: config.model, messages, signal: controller.signal },
       );
       const tokens = result.usage?.totalTokens ?? 0;
+      const modelLabel = result.model ?? model;
       setSpent((value) => ({ tokens: value.tokens + tokens, cost: value.cost + (result.usage?.cost ?? 0) }));
-      push({ role: 'assistant', text: result.content.trim() || 'Пустой ответ.', model: result.model ?? model, tokens });
+
+      if (mode === 'fix_lesson') {
+        const parsed = parseLessonFixResponse(result.content, lesson);
+        if (!parsed.ok) {
+          const details = parsed.issues
+            ?.slice(0, 4)
+            .map((issue) => (issue.path ? `${issue.path}: ${issue.message}` : issue.message))
+            .join('\n');
+          push({ role: 'error', text: details ? `${parsed.message}\n${details}` : parsed.message });
+        } else {
+          push({
+            role: 'assistant',
+            text: 'Предлагаю исправление урока. Проверьте изменения и примените его, если всё устраивает.',
+            proposal: parsed.proposal,
+            model: modelLabel,
+            tokens,
+          });
+        }
+        return;
+      }
+
+      push({ role: 'assistant', text: result.content.trim() || 'Пустой ответ.', model: modelLabel, tokens });
     } catch (error) {
       if (controller.signal.aborted) push({ role: 'error', text: 'Запрос остановлен.' });
       else push({ role: 'error', text: classifyAssistantError(error, navigator.onLine) });
@@ -133,6 +170,36 @@ export function LessonAssistant({
     if (!text || busy) return;
     setQuestion('');
     void send('free_question', text);
+  }
+
+  function submitFix() {
+    if (busy) return;
+    const text = question.trim();
+    setQuestion('');
+    void send('fix_lesson', text || undefined);
+  }
+
+  function applyProposal(entryId: string) {
+    const entry = entries.find((item) => item.id === entryId);
+    if (!entry?.proposal || entry.proposal.status !== 'pending') return;
+    onApplyLesson(entry.proposal.patch);
+    setEntries((list) =>
+      list.map((item) =>
+        item.id === entryId && item.proposal
+          ? { ...item, proposal: { ...item.proposal, status: 'applied' } }
+          : item,
+      ),
+    );
+  }
+
+  function rejectProposal(entryId: string) {
+    setEntries((list) =>
+      list.map((item) =>
+        item.id === entryId && item.proposal && item.proposal.status === 'pending'
+          ? { ...item, proposal: { ...item.proposal, status: 'rejected' } }
+          : item,
+      ),
+    );
   }
 
   function clearHistory() {
@@ -234,6 +301,63 @@ export function LessonAssistant({
                 ) : (
                   <div key={entry.id} className="mr-4">
                     <Markdown source={entry.text} className="assistant-prose" />
+                    {entry.proposal && (
+                      <div className="mt-2 space-y-2 rounded-xl border border-accent/25 bg-accent-soft/25 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="text-xs font-medium text-ink">Предложение исправления</p>
+                          {entry.proposal.changed.length > 0 && (
+                            <span className="text-[10px] text-muted">
+                              Меняется: {entry.proposal.changed.join(', ')}
+                            </span>
+                          )}
+                        </div>
+                        {entry.proposal.warnings.length > 0 && (
+                          <div className="rounded-lg border border-line bg-paper/70 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+                            <p className="font-medium text-ink">Остались замечания:</p>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                              {entry.proposal.warnings.slice(0, 5).map((warning, index) => (
+                                <li key={`${index}-${warning}`}>{warning}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        <details className="rounded-lg border border-line bg-paper/60">
+                          <summary className="cursor-pointer select-none px-2.5 py-2 text-[11px] font-medium text-ink">
+                            Посмотреть новый текст урока
+                          </summary>
+                          <div className="max-h-64 overflow-y-auto border-t border-line px-3 py-2">
+                            <Markdown
+                              source={entry.proposal.patch.content}
+                              className="assistant-prose"
+                            />
+                          </div>
+                        </details>
+                        {entry.proposal.status === 'pending' ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => applyProposal(entry.id)}
+                              className="inline-flex min-h-9 items-center rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-on-accent transition hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                            >
+                              Применить исправление
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rejectProposal(entry.id)}
+                              className="inline-flex min-h-9 items-center rounded-full border border-line px-3 py-1 text-[11px] text-muted transition hover:border-accent/40 hover:text-ink"
+                            >
+                              Отклонить
+                            </button>
+                          </div>
+                        ) : (
+                          <p role="status" className="text-[11px] font-medium text-accent">
+                            {entry.proposal.status === 'applied'
+                              ? 'Исправление применено'
+                              : 'Исправление отклонено'}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {entry.model && (
                       <p className="mt-1 text-[10px] text-muted">
                         {entry.model}
@@ -302,6 +426,20 @@ export function LessonAssistant({
               className="mb-2"
             />
           )}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={submitFix}
+              disabled={busy || !online}
+              title="Найти и исправить недочёты урока; можно описать правку в сообщении"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/30 bg-accent-soft/40 px-3 py-1.5 text-[11px] font-medium text-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Исправить урок
+            </button>
+            <span className="text-[10px] leading-tight text-muted">
+              Можно описать, что исправить, в сообщении
+            </span>
+          </div>
           <form
             className="flex items-end gap-2 rounded-2xl border border-line bg-paper px-3 py-2"
             onSubmit={(event) => {
