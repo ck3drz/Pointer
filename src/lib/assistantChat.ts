@@ -1,4 +1,8 @@
 import type { AssistantSelection } from './assistant';
+import {
+  sanitizeLessonFixProposal,
+  type LessonFixProposal,
+} from './lessonFix';
 import type { StorageLike } from './store';
 
 export const CHAT_STORAGE_PREFIX = 'pointer/assistant-chat/v1';
@@ -16,6 +20,7 @@ export interface ChatEntry {
   quote?: AssistantSelection;
   model?: string;
   tokens?: number;
+  proposal?: LessonFixProposal;
 }
 
 interface StoredLessonChat {
@@ -86,6 +91,10 @@ function sanitizeEntry(value: unknown): ChatEntry | null {
   }
   if (typeof value.tokens === 'number' && Number.isFinite(value.tokens) && value.tokens >= 0) {
     entry.tokens = Math.floor(value.tokens);
+  }
+  if (entry.role === 'assistant' && value.proposal !== undefined) {
+    const proposal = sanitizeLessonFixProposal(value.proposal);
+    if (proposal) entry.proposal = proposal;
   }
   return entry;
 }

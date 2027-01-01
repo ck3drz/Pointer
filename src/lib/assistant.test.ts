@@ -50,6 +50,32 @@ describe('buildAssistantMessages', () => {
     const user = buildAssistantMessages('explain', long).find((m) => m.role === 'user')?.content ?? '';
     expect(user.length).toBeLessThan(MAX_LESSON_CHARS + 1000);
   });
+
+  it('в режиме исправления передаёт полный урок, замечания и требует JSON', () => {
+    const messages = buildAssistantMessages(
+      'fix_lesson',
+      {
+        ...context,
+        lessonType: 'Чтение',
+        lessonTypeCode: 'reading',
+        lessonEstimatedMinutes: 30,
+        lessonResources: [{ title: 'Документация', url: 'https://docs.python.org/3/' }],
+        lessonSkills: ['Писать цикл'],
+        qualityNotes: ['В уроке осталась заглушка TODO.'],
+      },
+      'исправь пример с range',
+    );
+    const system = messages[0].content;
+    const user = messages[1].content;
+
+    expect(system).toContain('Верни ТОЛЬКО валидный JSON одного урока');
+    expect(user).toContain('Текущий урок (JSON)');
+    expect(user).toContain('"type": "reading"');
+    expect(user).toContain('"estimated_minutes": 30');
+    expect(user).toContain('https://docs.python.org/3/');
+    expect(user).toContain('В уроке осталась заглушка TODO.');
+    expect(user).toContain('Пожелание пользователя: исправь пример с range');
+  });
 });
 
 describe('describeSentContext', () => {
